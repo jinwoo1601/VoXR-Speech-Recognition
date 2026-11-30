@@ -1,8 +1,8 @@
 ---
 type: requirements
 work: bench-voices
-status: draft
-locked: <set at G1: the date and the human's word, quoted>
+status: locked
+locked: "2026-11-30, the human: \"Lock it\""
 sources:
   - Planning~/design-docs/audio-bench.md (locked at G1 2026-11-08, PR #197; §6 row `bench-voices`)
   - Planning~/design-docs/audio-bench/decisions/adr-0005-kokoro-voices.md
