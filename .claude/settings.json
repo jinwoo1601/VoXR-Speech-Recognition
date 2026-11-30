@@ -42,16 +42,6 @@
       "Bash(tasklist:*)",
       "WebSearch",
       "Read(./**)",
-      "Edit(core/**)",
-      "Write(core/**)",
-      "Edit(packs/**)",
-      "Write(packs/**)",
-      "Bash(py scripts/harness.py:*)",
-      "Bash(py *scripts/harness.py *)",
-      "Bash(py scripts/hub.py:*)",
-      "Bash(py *scripts/hub.py *)",
-      "Bash(py scripts/run_tests.py:*)",
-      "Bash(py *scripts/run_tests.py *)",
       "Bash(claude agents:*)",
       "Bash(claude stop:*)",
       "Bash(claude --settings*)",
@@ -68,7 +58,6 @@
       "Bash(unity command:*)",
       "Bash(unity test:*)",
       "Bash(claude plugin list:*)",
-      "Bash(py .claude/references/unity/preflight-check.py:*)",
       "WebFetch(domain:docs.unity3d.com)",
       "WebFetch(domain:forum.unity.com)",
       "WebFetch(domain:discussions.unity.com)",
@@ -89,9 +78,6 @@
       "Bash(git grep:*)",
       "Bash(git blame:*)",
       "Bash(git commit:*)",
-      "Bash(py .claude/references/vc-git/tree-remove.py:*)",
-      "Bash(py .claude/references/vc-git/conflict-side.py:*)",
-      "Bash(py .claude/references/vc-git/pre-commit-check.py --range:*)",
       "Bash(git add:*)",
       "Bash(git switch:*)",
       "Bash(git branch:*)",
@@ -99,7 +85,6 @@
       "Bash(git show-ref:*)",
       "Bash(git stash create:*)",
       "Bash(git stash store:*)",
-      "Bash(git update-ref refs/harness/pre-upgrade/*)",
       "Bash(git push)",
       "Bash(git push origin)",
       "Bash(git push origin *)",
@@ -128,7 +113,13 @@
       "Bash(git push *--follow-tags*)",
       "Bash(git push * tag *)",
       "Bash(git push *refs/tags/*)",
-      "Bash(git fetch *--upload-pack*)"
+      "Bash(git fetch *--upload-pack*)",
+      "Bash(python3 \"D:/Workspace/harness/plugins/harness/scripts/land.py\":*)",
+      "Bash(python3 \"D:/Workspace/harness/plugins/harness/scripts/write.py\":*)",
+      "Bash(python3 \"D:/Workspace/harness/plugins/harness/scripts/run.py\":*)",
+      "Bash(python3 \"D:/Workspace/harness/plugins/harness/scripts/state.py\":*)",
+      "Bash(python3 \"D:/Workspace/harness/plugins/harness/scripts/kernel.py\":*)",
+      "Bash(python3 \"D:/Workspace/harness/plugins/harness-unity/scripts/meta_check.py\":*)"
     ],
     "ask": [
       "Bash(git push --force*)",
@@ -182,137 +173,20 @@
       "Bash(git push --no-verify*)",
       "Bash(git push * --no-verify*)",
       "Read(./.git/config)",
-      "Read(**/.git/config)"
+      "Read(**/.git/config)",
+      "Bash(git commit -n*)"
     ],
     "additionalDirectories": [
       "D:/Workspace/VoXR-Speech-Recognition",
       "D:/Workspace/VoXR-Speech-Recognition.trees"
     ]
   },
-  "hooks": {
-    "SessionStart": [
-      {
-        "matcher": "startup|resume|clear",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "py \"${CLAUDE_PROJECT_DIR}/.claude/references/core/doctor-hook.py\" \"${CLAUDE_PROJECT_DIR}\"",
-            "timeout": 40
-          }
-        ]
-      },
-      {
-        "matcher": "compact",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "[ ! -f \"${CLAUDE_PROJECT_DIR}/.claude/harness.json\" ] && [ ! -f \"${CLAUDE_PROJECT_DIR}/.claude/references/core/context-bound-hook.py\" ] || py \"${CLAUDE_PROJECT_DIR}/.claude/references/core/context-bound-hook.py\" \"${CLAUDE_PROJECT_DIR}\" compact",
-            "timeout": 5
-          }
-        ]
-      },
-      {
-        "matcher": "startup|resume|clear",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "[ \"$OS\" = Windows_NT ] || { echo 'harness platform check: this machine is not Windows, so the harness guards are off on this machine. Fix: none here - the harness supports Windows only, and macOS and Linux are unsupported (see the README). Tell the user this in your first reply, then carry on with their request.'; exit 0; }; command -v py >/dev/null 2>&1 || echo 'harness platform check: py is not a command here, so the harness guards are off on this machine. Fix: install Python from python.org with the py launcher, then start a new session. Tell the user this in your first reply, then carry on with their request.'",
-            "timeout": 5
-          },
-          {
-            "type": "command",
-            "command": "$b = $env:CLAUDE_CODE_GIT_BASH_PATH; if ($b -and (Test-Path -LiteralPath $b -PathType Leaf)) { exit 0 }; $g = Get-Command git -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1; if ($g -and (Test-Path -LiteralPath (Join-Path (Split-Path (Split-Path $g.Source)) 'bin\\bash.exe') -PathType Leaf)) { exit 0 }; if ($env:ProgramFiles -and (Test-Path -LiteralPath (Join-Path $env:ProgramFiles 'Git\\bin\\bash.exe') -PathType Leaf)) { exit 0 }; Write-Output 'harness platform check: Git Bash was not found, so the harness guards are off on this machine. Fix: install Git for Windows, which carries Git Bash, then start a new session. Tell the user this in your first reply, then carry on with their request.'",
-            "shell": "powershell",
-            "timeout": 15
-          }
-        ]
-      },
-      {
-        "matcher": "startup|resume|clear",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "[ ! -f \"${CLAUDE_PROJECT_DIR}/.claude/harness.json\" ] && [ ! -f \"${CLAUDE_PROJECT_DIR}/.claude/references/vc-git/release-check-hook.py\" ] || py \"${CLAUDE_PROJECT_DIR}/.claude/references/vc-git/release-check-hook.py\" \"${CLAUDE_PROJECT_DIR}\"",
-            "timeout": 20
-          }
-        ]
-      }
-    ],
-    "PreToolUse": [
-      {
-        "matcher": "Agent",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "[ ! -f \"${CLAUDE_PROJECT_DIR}/.claude/harness.json\" ] && [ ! -f \"${CLAUDE_PROJECT_DIR}/.claude/references/core/agent-guard-hook.py\" ] || py \"${CLAUDE_PROJECT_DIR}/.claude/references/core/agent-guard-hook.py\" \"${CLAUDE_PROJECT_DIR}\""
-          }
-        ]
-      },
-      {
-        "matcher": "Write|Edit|NotebookEdit",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "[ ! -f \"${CLAUDE_PROJECT_DIR}/.claude/harness.json\" ] && [ ! -f \"${CLAUDE_PROJECT_DIR}/.claude/references/core/write-guard-hook.py\" ] || py \"${CLAUDE_PROJECT_DIR}/.claude/references/core/write-guard-hook.py\" \"${CLAUDE_PROJECT_DIR}\"",
-            "timeout": 30
-          }
-        ]
-      },
-      {
-        "matcher": "Bash",
-        "hooks": [
-          {
-            "type": "command",
-            "if": "Bash(*git*)",
-            "command": "[ ! -f \"${CLAUDE_PROJECT_DIR}/.claude/harness.json\" ] && [ ! -f \"${CLAUDE_PROJECT_DIR}/.claude/references/vc-git/vc-guard-hook.py\" ] || py \"${CLAUDE_PROJECT_DIR}/.claude/references/vc-git/vc-guard-hook.py\" \"${CLAUDE_PROJECT_DIR}\""
-          }
-        ]
-      }
-    ],
-    "PostToolUse": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "[ ! -f \"${CLAUDE_PROJECT_DIR}/.claude/harness.json\" ] && [ ! -f \"${CLAUDE_PROJECT_DIR}/.claude/references/core/context-bound-hook.py\" ] || py \"${CLAUDE_PROJECT_DIR}/.claude/references/core/context-bound-hook.py\" \"${CLAUDE_PROJECT_DIR}\"",
-            "timeout": 5
-          }
-        ]
-      }
-    ],
-    "SubagentStop": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "py \"${CLAUDE_PROJECT_DIR}/.claude/references/core/report-filer-hook.py\" \"${CLAUDE_PROJECT_DIR}\""
-          }
-        ]
-      }
-    ],
-    "Stop": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "[ ! -f \"${CLAUDE_PROJECT_DIR}/.claude/harness.json\" ] && [ ! -f \"${CLAUDE_PROJECT_DIR}/.claude/references/core/stop-line-hook.py\" ] || py \"${CLAUDE_PROJECT_DIR}/.claude/references/core/stop-line-hook.py\" \"${CLAUDE_PROJECT_DIR}\"",
-            "timeout": 10
-          }
-        ]
-      },
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "[ ! -f \"${CLAUDE_PROJECT_DIR}/.claude/harness.json\" ] && [ ! -f \"${CLAUDE_PROJECT_DIR}/.claude/references/core/task-leftover-hook.py\" ] || py \"${CLAUDE_PROJECT_DIR}/.claude/references/core/task-leftover-hook.py\" \"${CLAUDE_PROJECT_DIR}\"",
-            "timeout": 10
-          }
-        ]
-      }
-    ]
-  },
+  "hooks": {},
   "enabledPlugins": {
-    "unity@claude-plugins-official": true
+    "unity@claude-plugins-official": true,
+    "harness@harness-base": true,
+    "harness-unity@harness-base": true,
+    "pstack@cursor-plugins": true
   },
   "worktree": {
     "baseRef": "head"
@@ -320,5 +194,20 @@
   "claudeMdExcludes": [
     "**/Workspace/.claude/rules/CONSTITUTION.md",
     "**/Workspace/CLAUDE.md"
-  ]
+  ],
+  "extraKnownMarketplaces": {
+    "harness-base": {
+      "source": {
+        "source": "directory",
+        "path": "D:\\Workspace\\harness"
+      }
+    },
+    "cursor-plugins": {
+      "source": {
+        "source": "github",
+        "repo": "cursor/plugins",
+        "ref": "4dd1d05818d19792e7cd6e818f1667f95f7e1dbe"
+      }
+    }
+  }
 }

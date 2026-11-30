@@ -1,13 +1,30 @@
 # Project Instructions
 
-<!-- harness:managed:start -->
-<!-- Managed by harness.py — scaffold, add, and upgrade rewrite everything between these markers. -->
+## Docs
 
-**Packs:** core, design-track, feature-track, light-lane, unity, vc-git, wiki
+- Design docs: Planning~/design-docs/<topic>/
+- Requirements: Planning~/features/<work>/
+- Product docs: Documentation~/
 
-**Bindings:** `.claude/bindings/<pack>.md` — one file per pack, one `##` section per key.
+## Version control
 
-<!-- harness:managed:end -->
+- System: git
+- Main branch: main
+- Landing rule: forge
+- Who merges: the human, who presses merge on GitHub
+
+## Verification
+
+- Fast check: py "Planning~/host-run/host_run.py" EditMode PlayMode && python3 "D:/Workspace/harness/plugins/harness-unity/scripts/meta_check.py" --base main
+- Full check: py "Planning~/host-run/host_run.py" EditMode PlayMode && python3 "D:/Workspace/harness/plugins/harness-unity/scripts/meta_check.py" --base main
+- Human check: on a Quest headset with the host D:\Workspace\VoXR TestGround built to device: mic capture, OnApplicationPause on doff or the system menu, and any native-bridge change; reported deferred, never claimed
+- Hold-list: on-device Quest criteria (the Human check); a re-pin of NativeBridge~/harness/expectations.json
+
+## Sessions
+
+- Memory: memory/
+- Trees: native
+- Build session: claude-opus-5-5 high
 
 ## Documentation (codebase knowledge)
 
