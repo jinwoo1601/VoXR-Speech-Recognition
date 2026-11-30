@@ -59,7 +59,7 @@ All commands run from the tree's root in Git Bash. `BENCH` stands for `env -u MS
 | A13 | The bridge, its pins and the committed fixtures are untouched, and the desktop harness still passes 52/52. | Run: `git diff --stat main...HEAD -- NativeBridge~ Runtime Tests~/Fixtures/audio` prints nothing; `(cd NativeBridge~ && ./build-windows/bin/vosk-bridge-harness.exe --model vendor/overlaid/continuous-default --fixtures "../Tests~/Fixtures/audio/tts" --manifest harness/expectations.json)` prints `passed 52 / total 52`. | no | F13; design §4 |
 | A14 | The parser rig's published numbers still hold after the rig edits. | Run: the recipe's DocCheck, `env -u MSYS_NO_PATHCONV bash "Planning~/features/coverage-in-selection/ab-rig/stage.sh" WORKTREE .scratch/doccheck && (cd .scratch/doccheck && dotnet build -v q --nologo && dotnet run --no-build -- --doccheck)`, exits 0, prints no line starting `FAIL`, and closes `<n>/<n> doc claims verified against the real parser.` with both numbers equal. | no | Planning~/verification-recipe.md, DocCheck |
 | A15 | bpm-3: the host run's Unity timeout leaves PlayMode a margin of about two runs. | Run: `grep -n '^UNITY_TIMEOUT' "Planning~/host-run/host_run.py"` prints `UNITY_TIMEOUT = 360`; the full check's `PlayMode:` line reads `exit=0 wall=<n>s` with n below 360. | no | memory~/items/bpm-3.md; the human's 1.x ruling "Fix BPM-3 first" |
-| A16 | The maintainer listens to one clip per Kokoro voice and approves the 12 as usable English speech. | Human: the maintainer plays one cached clip per voice from `$CACHE/voices/<id>/` on the desktop and gives a verdict per voice; reported deferred until given, never claimed. | held — proposed, only if the human moves it onto the hold at the lock (Q3) | 1.x §9 |
+| A16 | The maintainer listens to one clip per Kokoro voice and approves the 12 as usable English speech. | Human: the maintainer plays one cached clip per voice from `$CACHE/voices/<id>/` on the desktop and gives a verdict per voice; reported deferred until given, never claimed. | held (the human at the lock, 2026-11-30: "Put it on the hold") | 1.x §9 |
 
 Built under 1.x, to be re-proven here: Phase 1 showed A1's set, layout and record, A2's render half and A9's token rule on 12 Piper stand-in voices under `.scratch/`, with Commands 1–2 green; Phase 2 showed A2's bench checks, A4, A8, A11 at `bench.sh` and A12, with A3's masked `cmp` equal. Kokoro itself, A5–A7, A10, A13, A15 and A16 are unproven. The full check (`py "Planning~/host-run/full_check.py" --base main` with `meta_check.py`) runs EditMode and PlayMode, since `Tests~/` changes, and skips the native and samples gates, since no `NativeBridge~/`, `Runtime/` or `Samples~/` path changes; it builds no rig, so the rig's criteria are proven by the runs above.
 
@@ -67,11 +67,11 @@ Done also holds kernel rule 4's Done term.
 
 ## 5. Open questions
 
-For the human at the lock:
+Ruled by the human at the lock, 2026-11-30T07:55Z, in the main session:
 
-- Q1 — bpm-3 in this work (recommended, taken): A15 raises `UNITY_TIMEOUT` here, as the build's first commit. It keeps the ruling's order, "Fix BPM-3 first", but not its form, a separate light-lane item merged before this branch re-gates. Keep it here, or move it out and make this work depend on it.
-- Q2 — Kokoro provisioning (recommended: inside the grant): installing `kokoro` 0.9.4 with torch, fetching the Kokoro-82M v1.0 model and 12 voice packs (about 330 MB) and rendering the cache all write outside the work's tree (`~/.cache/voxr-fixture-gen/kokoro/`, `~/.cache/voxr-bench/`), past rule 4's grant. Either the lock extends the grant to running `bash Tests~/Fixtures/voices.sh`, or the maintainer runs it before the build. Without it A1, A2's Kokoro half, A9 and A16 cannot be proven and the build reports BLOCKED.
-- Q3 — the listening approval (A16): the hold-list covers only on-device Quest criteria and an `expectations.json` re-pin. Move A16 onto the hold, so the landing waits for the maintainer's verdict, or drop it.
+- Q1 — bpm-3 in this work: "Keep it in (Recommended)". A15 raises `UNITY_TIMEOUT` here, as the build's first commit.
+- Q2 — Kokoro provisioning: "Extend the grant (Recommended)". **The grant's extension, the human's word:** the builder installs `kokoro` 0.9.4 with torch, downloads the Kokoro-82M v1.0 model and the 12 voice packs (about 330 MB), and renders the cache, by running `bash Tests~/Fixtures/voices.sh`; it writes outside the work's tree only to `${XDG_CACHE_HOME:-$HOME/.cache}/voxr-fixture-gen/kokoro/` and `${XDG_CACHE_HOME:-$HOME/.cache}/voxr-bench/`.
+- Q3 — the listening approval (A16): "Put it on the hold". The Hold-list in `CLAUDE.md` now holds "a person's listening approval of new TTS voices (bench-voices A16)" (main 532757a); the landing waits for the maintainer's verdict.
 
 For the builder, settled by trying:
 
