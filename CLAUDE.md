@@ -22,7 +22,7 @@
 
 ## Sessions
 
-- Memory: memory/
+- Memory: memory~/
 - Trees: native
 - Build session: claude-opus-5-5 high
 

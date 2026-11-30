@@ -29,7 +29,7 @@
 Thumbs.db
 desktop.ini
 
-# Claude Code — workflow-layer local state (the rest of .claude/, CLAUDE.md, Planning~/ and memory/ are tracked)
+# Claude Code — workflow-layer local state (the rest of .claude/, CLAUDE.md, Planning~/ and memory~/ are tracked)
 .claude/settings.local.json
 .claude/scheduled_tasks.lock
 .claude/scratch/
