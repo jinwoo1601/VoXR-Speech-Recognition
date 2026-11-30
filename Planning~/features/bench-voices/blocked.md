@@ -1,5 +1,15 @@
 # bench-voices: BLOCKED, 2026-11-30
 
+## Now, 2026-11-30T15:10Z: ready but for A16
+
+Every criterion but A16 is proven on the tree at the trail's last row, against the real 12-voice Kokoro cache. The trail rows from 12:07Z on hold the commands and outputs, and landing.md summarises them. The independent review gave VERDICT ACCEPT and A6 PASS.
+
+**A16, held: the maintainer listens to one clip per Kokoro voice and approves the 12 as usable English speech.** Play `C:\Users\excal\.cache\voxr-bench\voices\<id>\launch_one_missiles_target_hotel_one.wav` for each of af_heart, af_bella, af_nicole, af_sarah, bf_emma, bf_isabella, am_michael, am_fenrir, am_puck, bm_george, bm_fable and bm_lewis. The cache was rendered at 2026-11-30T13:19Z. Clips from before then are gone. Give a verdict per voice. On approval of all 12, the build records it as a `ruling` row, opens the PR and reports FINISHED. A voice refused goes back to the human: drop it from the list (a requirements change) or re-render.
+
+---
+
+*Ruled 2026-11-30T12:06Z: the human chose option (a) in section 1 ("A"); built in 7795096 and ed43e4d. A16 remains held. The text below is the write-up as it stood at the stop.*
+
 The build stops at ready on two things only the human can give. Phases 3–4 are built, the full check is green and the independent review's A6 finding is fixed. A crossed Kokoro run exposed a render defect, now fixed in `voices.py` (below). Every criterion that does not need the real Kokoro cache is proven below.
 
 ## 1. A ruling: a default `kokoro` install pulls GPL packages (A9; requirements §5)
