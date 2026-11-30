@@ -27,6 +27,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Maintainer bench: `bench.sh --condition <id|grid> --seed <n>` replays the fixtures under seeded noise, room, mic, speed and level conditions plus 16 negative phrases; reports curves per SNR step.
 
+- Maintainer bench: `bench.sh --voices all|<id>,...` replays the 15 spoken phrases and 16 negative phrases in up to 12 Kokoro-82M voices from a local cache beside the baseline Piper voice, after the baseline's pin check; reports each voice apart, never pooled; with `--condition` and `--seed` each voice crosses the condition grid.
+
 ### Changed
 
 - **A model directory must now contain `conf/model.conf` to be considered valid.** Structural validation checked for `am/final.mdl`, `conf/mfcc.conf` and the `graph/` directory; it now also requires `conf/model.conf` — the file holding the decoder's live configuration, its beam and lattice beam and the endpointer's trailing-silence rules, and the file the re-extraction fix below exists to let you change. Stock VOSK models all ship it, so nothing moves for an archive downloaded from alphacephei.com; an archive that genuinely lacks it now fails validation and raises `ModelLoadFailed` where it previously loaded, and the remedy is to restore the file rather than to route around the check. ([#145](https://github.com/jinwoo1601/VoXR-Speech-Recognition/issues/145))
