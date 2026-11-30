@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # =============================================================================
-# Purpose:  Run script for the bench: confgen, the harness's --dump run (on a pin copy for a named configuration), stage and build a ref, --bench run; with --paced, the --paced 16384 pass and --bench matched-check, then the --paced PACE pass before --bench run; with --condition and --seed, --bench condition after the build, the harness on <out>/cond, then --bench run with the conditioned block; --audio-root names the add-on root --bench condition and --bench voice read; with --paced and one --condition, both paced passes replay <out>/cond with its pin copy, and --bench matched-check and run pair them with the conditioned dump; with --voices, --bench voice after the build, the harness on <out>/voice when voice/pin.json exists, then the path of voice/voices.json in place of a report
+# Purpose:  Run script for the bench: confgen, the harness's --dump run (on a pin copy for a named configuration), stage and build a ref, --bench run; with --paced, the --paced 16384 pass and --bench matched-check, then the --paced PACE pass before --bench run; with --condition and --seed, --bench condition after the build, the harness on <out>/cond, then --bench run with the conditioned block; --audio-root names the add-on root --bench condition and --bench voice read; with --paced and one --condition, both paced passes replay <out>/cond with its pin copy, and --bench matched-check and run pair them with the conditioned dump; with --voices, --bench voice after the build, the harness on <out>/voice when voice/pin.json exists, then --bench run with the voice block
 # Layer:    Planning.AbRig
 # Owns:     (script, no public types)
 # Depends:  stage.sh, Bench, BenchConditions, BenchVoices, vosk-bridge-harness, confgen, py
@@ -187,6 +187,7 @@ if [ -n "$CONDITION" ]; then
   COND_EXIT="$rc"
 fi
 
+VOICE_EXIT=none
 if [ -n "$VOICES" ]; then
   (cd "$OUT/stage" && dotnet run --no-build -- --bench voice --dump "$OUT_W/dump.jsonl" \
     --manifest "$MANIFEST_W" --pin "$PIN_W" --fixtures-root "$ROOT_W" --harness-pin "$HPIN_W" \
@@ -200,9 +201,8 @@ if [ -n "$VOICES" ]; then
       cat "$OUT/voice.err" >&2
       die "harness on voice/ exit $rc: no report"
     fi
+    VOICE_EXIT="$rc"
   fi
-  echo "$OUT_W/voice/voices.json"
-  exit 0
 fi
 
 if [ -n "$PACED" ]; then
@@ -225,7 +225,8 @@ fi
   --harness-exit "$HARNESS_EXIT" --report "$OUT_W/report.md" \
   ${NAMED:+--profile "$PROFILE" --mode "$MODE"} \
   ${PACED:+--matched "$OUT_W/matched.jsonl" --matched-exit "$MATCHED_EXIT" --paced "$OUT_W/paced.jsonl" --paced-exit "$PACED_EXIT" --pace "$PACE"} \
-  ${CONDITION:+--cond-dump "$OUT_W/cond.jsonl" --cond-manifest "$OUT_W/cond/manifest.json" --conditions "$OUT_W/cond/conditions.json" --cond-exit "$COND_EXIT" --condition "$CONDITION" --seed "$SEED"}) || exit $?
+  ${CONDITION:+--cond-dump "$OUT_W/cond.jsonl" --cond-manifest "$OUT_W/cond/manifest.json" --conditions "$OUT_W/cond/conditions.json" --cond-exit "$COND_EXIT" --condition "$CONDITION" --seed "$SEED"} \
+  ${VOICES:+--voice-dump "$OUT_W/voice.jsonl" --voice-manifest "$OUT_W/voice/manifest.json" --voices-json "$OUT_W/voice/voices.json" --voice-conditions "$OUT_W/voice/conditions.json" --voice-exit "$VOICE_EXIT" --voices "$VOICES"}) || exit $?
 
 echo "$OUT_W/report.md"
 exit 0

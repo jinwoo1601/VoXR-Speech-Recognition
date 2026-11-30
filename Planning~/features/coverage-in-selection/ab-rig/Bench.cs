@@ -1,5 +1,5 @@
 // ============================================================================
-// Purpose:  The rig's --bench verbs: the hook set from a module initializer, verb dispatch, the metric toy checks, the speech-truth check, the fast, paced and conditioned runs, the matched-chunk check, the condition verbs' dispatch, paced under one condition, the voice verbs' dispatch
+// Purpose:  The rig's --bench verbs: the hook set from a module initializer, verb dispatch, the metric toy checks, the speech-truth check, the fast, paced and conditioned runs, the matched-chunk check, the condition verbs' dispatch, paced under one condition, the voice verbs' dispatch, run's voice block
 // Layer:    Planning.AbRig
 // Owns:     Bench (internal static class), Bench.Prelude (sealed class)
 // Depends:  Program, BenchConditions, BenchCurves, BenchMetrics, BenchPaced, BenchReport, BenchVoices, Joined, JoinedInput, JoinedRecogniser, JoinedScorer, VoxrSlotDefinition, VoxrCommandDefinition, VoxrWavReader
@@ -151,13 +151,39 @@ namespace AbRig
                         args[19]
                     );
                 }
+                BenchVoices.Inputs voices = null;
                 if (Array.IndexOf(args, "--voice-dump") >= 0)
-                    throw new JoinedInput.Stop(
-                        2,
-                        verb == "matched-check"
-                            ? "matched-check: --voices with --paced: paced voices are refused (adr-0003)"
-                            : "run: a voice block is not built yet (bench-voices Phase 3)"
-                    );
+                {
+                    if (verb == "matched-check")
+                        throw new JoinedInput.Stop(
+                            2,
+                            "matched-check: --voices with --paced: paced voices are refused (adr-0003)"
+                        );
+                    if (
+                        args.Length < 26
+                        || args[^12] != "--voice-dump"
+                        || args[^10] != "--voice-manifest"
+                        || args[^8] != "--voices-json"
+                        || args[^6] != "--voice-conditions"
+                        || args[^4] != "--voice-exit"
+                        || (args[^3] != "0" && args[^3] != "1" && args[^3] != "none")
+                        || args[^2] != "--voices"
+                    )
+                        throw new JoinedInput.Stop(
+                            2,
+                            "usage: --bench run <its arguments> [<the conditioned block>] --voice-dump <voice.jsonl> --voice-manifest <manifest.json> --voices-json <voices.json> --voice-conditions <conditions.json> --voice-exit 0|1|none --voices all|<id>[,<id>...]"
+                        );
+                    voices = new BenchVoices.Inputs
+                    {
+                        DumpPath = args[^11],
+                        ManifestPath = args[^9],
+                        VoicesPath = args[^7],
+                        ConditionsPath = args[^5],
+                        Exit = args[^3] == "none" ? null : int.Parse(args[^3]),
+                        Named = BenchVoices.Pick(args[^1]),
+                    };
+                    args = args[..^12];
+                }
                 BenchCurves.Inputs curves = null;
                 if (args.Length >= 26 && args[^12] == "--cond-dump")
                 {
@@ -263,6 +289,16 @@ namespace AbRig
                         2,
                         "run: --condition grid with --paced: pacing the grid is refused (adr-0003); name one condition"
                     );
+                if (voices != null && paced)
+                    throw new JoinedInput.Stop(
+                        2,
+                        "run: --voices with --paced: paced voices are refused (adr-0003)"
+                    );
+                if (voices != null && curves != null)
+                    throw new JoinedInput.Stop(
+                        2,
+                        "run: --voices with --condition is not built yet (bench-voices Phase 4)"
+                    );
                 return FastRun(
                     args[3],
                     args[5],
@@ -280,7 +316,8 @@ namespace AbRig
                     paced ? args[b + 5] : null,
                     paced ? int.Parse(args[b + 7]) : 0,
                     pace,
-                    curves
+                    curves,
+                    voices
                 );
             }
             catch (JoinedInput.Stop stop)
@@ -324,7 +361,8 @@ namespace AbRig
             string pacedPath,
             int pacedExit,
             long pace,
-            BenchCurves.Inputs curves
+            BenchCurves.Inputs curves,
+            BenchVoices.Inputs voices
         )
         {
             reading = reportPath;
@@ -343,6 +381,8 @@ namespace AbRig
                 curves.Verb = "run";
                 BenchCurves.Read(curves);
             }
+            if (voices != null)
+                BenchVoices.Read(voices, curves);
             string[] stagedFrom = prelude.StagedFrom;
             JoinedInput.Dump dump = prelude.Dump;
             JoinedInput.Manifest manifest = prelude.Manifest;
@@ -504,7 +544,19 @@ namespace AbRig
                 EndPassed = endPassed,
                 Cases = dump.Cases.Count,
             };
-            string text = BenchReport.Build(header, rows, command, scored, section, conditioned);
+            BenchReport.Voiced voiced =
+                voices == null
+                    ? null
+                    : BenchVoices.Section(voices, BenchVoices.Score(voices, pin, slots, commands, t));
+            string text = BenchReport.Build(
+                header,
+                rows,
+                command,
+                scored,
+                section,
+                conditioned,
+                voiced
+            );
             reading = reportPath;
             BenchReport.Write(reportPath, text);
             return 0;
@@ -687,7 +739,7 @@ namespace AbRig
             return 0;
         }
 
-        static BenchReport.Case Row(
+        internal static BenchReport.Case Row(
             JoinedInput.ManifestCase c,
             JoinedInput.DumpCase d,
             JoinedScorer.Outcome s,

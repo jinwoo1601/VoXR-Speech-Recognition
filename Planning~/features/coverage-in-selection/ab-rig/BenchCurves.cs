@@ -228,7 +228,7 @@ namespace AbRig
             );
         }
 
-        static List<string[]> References(List<Entry> entries)
+        internal static List<string[]> References(List<Entry> entries)
         {
             var references = new List<string[]>();
             foreach (Entry e in entries)

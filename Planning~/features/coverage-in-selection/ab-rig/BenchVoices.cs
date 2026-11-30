@@ -1,8 +1,8 @@
 // ============================================================================
-// Purpose:  The bench's voice verbs: voice, which names the ids, surveys the voice cache before any write and delivers <out>/voice/ (the copies, pin.json, manifest.json, voices.json), and voice-check, its known-value toys
+// Purpose:  The bench's voice verbs: voice, which names the ids, surveys the voice cache before any write and delivers <out>/voice/ (the copies, pin.json, manifest.json, voices.json), and voice-check, its known-value toys; run's voice block read, scored per voice and built into the report's voice lines and a section per voice, never pooled
 // Layer:    Planning.AbRig
-// Owns:     BenchVoices (internal static class)
-// Depends:  Bench, JoinedInput
+// Owns:     BenchVoices (internal static class), BenchVoices.Inputs, BenchVoices.Part, BenchVoices.Result (internal sealed classes)
+// Depends:  Bench, BenchConditions, BenchCurves, BenchMetrics, BenchReport, Joined, JoinedInput, JoinedScorer, VoxrSlotDefinition, VoxrCommandDefinition
 // ============================================================================
 using System;
 using System.Buffers.Binary;
@@ -13,6 +13,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
+using VoXR.Commands;
 using Source = (AbRig.JoinedInput.ManifestCase C, System.Text.Json.JsonElement Raw);
 using Surveyed = (
     System.Collections.Generic.List<(string Id, System.Text.Json.JsonElement Record)> Present,
@@ -24,6 +25,43 @@ namespace AbRig
 {
     static class BenchVoices
     {
+        internal sealed class Inputs
+        {
+            internal string DumpPath;
+            internal string ManifestPath;
+            internal string VoicesPath;
+            internal string ConditionsPath;
+            internal int? Exit;
+            internal List<string> Named;
+            internal string Status;
+            internal readonly List<(string Id, JsonElement Record)> Present =
+                new List<(string Id, JsonElement Record)>();
+            internal readonly List<(string Id, string Reason)> Missing =
+                new List<(string Id, string Reason)>();
+            internal JoinedInput.Dump Dump;
+            internal JoinedInput.Manifest Manifest;
+            internal Dictionary<string, (string Source, string Voice, string Condition)> Clips;
+            internal List<BenchConditions.Step> Steps = new List<BenchConditions.Step>();
+            internal long EndCases;
+            internal long EndPassed;
+        }
+
+        internal sealed class Part
+        {
+            internal readonly List<BenchCurves.Entry> Positives = new List<BenchCurves.Entry>();
+            internal readonly List<BenchCurves.Entry> Negatives = new List<BenchCurves.Entry>();
+        }
+
+        internal sealed class Result
+        {
+            internal string Id;
+            internal JsonElement Record;
+            internal readonly Part Clean = new Part();
+            internal readonly Dictionary<string, Part> Crossed = new Dictionary<string, Part>(
+                StringComparer.Ordinal
+            );
+        }
+
         static readonly string[] Ids =
         {
             "af_heart",
@@ -57,7 +95,7 @@ namespace AbRig
         const double PeakMax = 0.4;
         const int Rate = 48000;
 
-        static List<string> Pick(string spec)
+        internal static List<string> Pick(string spec)
         {
             if (spec == "all")
                 return new List<string>(Ids);
@@ -529,6 +567,396 @@ namespace AbRig
             return 0;
         }
 
+        static string Int(long v) => v.ToString(CultureInfo.InvariantCulture);
+
+        static bool Negative(JoinedInput.ManifestCase c) =>
+            c.Category == BenchConditions.OutOfSet || c.Category == BenchConditions.NearMiss;
+
+        internal static void Read(Inputs x, BenchCurves.Inputs curves)
+        {
+            JsonElement v = JoinedInput.ParseObject(
+                File.ReadAllText(x.VoicesPath, JoinedInput.StrictUtf8),
+                x.VoicesPath
+            );
+            var named = new List<string>();
+            foreach (JsonElement id in v.GetProperty("named").EnumerateArray())
+                named.Add(id.GetString());
+            if (string.Join(", ", named) != string.Join(", ", x.Named))
+                throw new JoinedInput.Stop(
+                    2,
+                    "run: "
+                        + x.VoicesPath
+                        + ": written for voices "
+                        + string.Join(", ", named)
+                        + "; this run: "
+                        + string.Join(", ", x.Named)
+                        + ": a stale voice/"
+                );
+            x.Status = v.GetProperty("status").GetString();
+            foreach (JsonElement r in v.GetProperty("voices").EnumerateArray())
+                x.Present.Add((r.GetProperty("id").GetString(), r));
+            foreach (JsonElement m in v.GetProperty("missing").EnumerateArray())
+                x.Missing.Add((m.GetProperty("id").GetString(), m.GetProperty("reason").GetString()));
+            x.Clips = new Dictionary<string, (string Source, string Voice, string Condition)>(
+                StringComparer.Ordinal
+            );
+            foreach (JsonElement k in v.GetProperty("clips").EnumerateArray())
+                x.Clips.Add(
+                    k.GetProperty("file").GetString(),
+                    (
+                        k.GetProperty("source").GetString(),
+                        k.GetProperty("voice").GetString(),
+                        k.GetProperty("condition").GetString()
+                    )
+                );
+            var present = new List<string>();
+            foreach (var (id, _) in x.Present)
+                present.Add(id);
+            if ((x.Exit == null) != (present.Count == 0))
+                throw new JoinedInput.Stop(
+                    2,
+                    "run: --voice-exit "
+                        + (x.Exit == null ? "none" : Int(x.Exit.Value))
+                        + ", but "
+                        + x.VoicesPath
+                        + (
+                            present.Count == 0
+                                ? " names no voice present"
+                                : " names voices present: " + string.Join(", ", present)
+                        )
+                );
+            if (curves == null && File.Exists(x.ConditionsPath))
+                throw new JoinedInput.Stop(
+                    2,
+                    "run: " + x.ConditionsPath + " exists, but this run names no condition: a stale voice/"
+                );
+            if (present.Count == 0)
+                return;
+
+            JoinedInput.Dump dump = JoinedInput.ReadDump(x.DumpPath, null);
+            if (dump.Schema != 2)
+                throw new JoinedInput.Stop(2, x.DumpPath + ": schema 1, no positions");
+            JoinedInput.Manifest manifest = JoinedInput.ReadManifest(x.ManifestPath);
+            JoinedInput.Join(dump, manifest, null, pinned: false);
+            var failed = new List<string>();
+            foreach (JoinedInput.DumpCase c in dump.Cases)
+                if (c.Failures.Count > 0)
+                    failed.Add(
+                        "run: voiced clip \"" + c.Name + "\": failed decode: " + string.Join("; ", c.Failures)
+                    );
+            if (failed.Count > 0)
+            {
+                failed.Add("run: no report");
+                throw new JoinedInput.Stop(2, failed.ToArray());
+            }
+            string[] lines = JoinedInput.SplitLines(
+                File.ReadAllText(x.DumpPath, JoinedInput.StrictUtf8)
+            );
+            JsonElement end = JoinedInput.ParseObject(
+                lines[lines.Length - 1],
+                x.DumpPath + ":" + lines.Length
+            );
+            x.Dump = dump;
+            x.Manifest = manifest;
+            x.EndCases = end.GetProperty("cases").GetInt64();
+            x.EndPassed = end.GetProperty("passed").GetInt64();
+
+            var names = new HashSet<string>(StringComparer.Ordinal);
+            var unjoined = new List<string>();
+            foreach (JoinedInput.ManifestCase c in manifest.Cases)
+            {
+                names.Add(c.Name);
+                if (!x.Clips.TryGetValue(c.Name, out var clip))
+                    unjoined.Add(
+                        "run: " + x.ManifestPath + ": case \"" + c.Name + "\" is not in " + x.VoicesPath
+                    );
+                else if (!present.Contains(clip.Voice))
+                    unjoined.Add(
+                        "run: "
+                            + x.VoicesPath
+                            + ": clip \""
+                            + c.Name
+                            + "\" names voice \""
+                            + clip.Voice
+                            + "\", not present"
+                    );
+            }
+            foreach (string file in x.Clips.Keys)
+                if (!names.Contains(file))
+                    unjoined.Add(
+                        "run: " + x.VoicesPath + ": clip \"" + file + "\" is not in " + x.ManifestPath
+                    );
+            if (unjoined.Count > 0)
+                throw new JoinedInput.Stop(2, unjoined.ToArray());
+        }
+
+        internal static List<Result> Score(
+            Inputs x,
+            JoinedInput.Pin pin,
+            VoxrSlotDefinition[] slots,
+            VoxrCommandDefinition[] commands,
+            long t
+        )
+        {
+            var voices = new List<Result>();
+            var byId = new Dictionary<string, Result>(StringComparer.Ordinal);
+            foreach (var (id, record) in x.Present)
+            {
+                var voice = new Result { Id = id, Record = record };
+                foreach (BenchConditions.Step step in x.Steps)
+                    voice.Crossed.Add(step.Id, new Part());
+                voices.Add(voice);
+                byId.Add(id, voice);
+            }
+            if (x.Manifest == null)
+                return voices;
+            var dumpByCase = new Dictionary<string, JoinedInput.DumpCase>(StringComparer.Ordinal);
+            foreach (JoinedInput.DumpCase d in x.Dump.Cases)
+                dumpByCase.Add(d.Name, d);
+            foreach (JoinedInput.ManifestCase c in x.Manifest.Cases)
+            {
+                JoinedInput.DumpCase d = dumpByCase[c.Name];
+                JoinedScorer.Outcome s = Joined.ScoreRecogniser(c, d, slots, commands);
+                Joined.AppliedGrammarGuard(c.Name, s.AppliedGrammar, pin);
+                BenchReport.Case row = Bench.Row(
+                    c,
+                    d,
+                    s,
+                    t,
+                    out string[] reference,
+                    out JoinedInput.Word[] hypothesis
+                );
+                (string Source, string Voice, string Condition) clip = x.Clips[c.Name];
+                Result voice = byId[clip.Voice];
+                Part part = clip.Condition == "clean" ? voice.Clean : voice.Crossed[clip.Condition];
+                (Negative(c) ? part.Negatives : part.Positives).Add(
+                    new BenchCurves.Entry
+                    {
+                        C = c,
+                        D = d,
+                        S = s,
+                        Reference = reference,
+                        Hypothesis = hypothesis,
+                        Row = row,
+                        Source = clip.Source,
+                        Condition = clip.Condition,
+                    }
+                );
+            }
+            return voices;
+        }
+
+        static string Text(JsonElement record, string key) =>
+            record.GetProperty(key).ValueKind == JsonValueKind.Null
+                ? "none"
+                : record.GetProperty(key).GetString();
+
+        static string Head12(string digest) => digest.Length > 12 ? digest[..12] : digest;
+
+        static string About(JsonElement record) =>
+            "Voice "
+            + Text(record, "id")
+            + ": licence "
+            + Text(record, "licence")
+            + " ("
+            + Text(record, "licenceSource")
+            + "); engine "
+            + Text(record, "engine")
+            + "; kokoro "
+            + Text(record, "kokoroVersion")
+            + ", misaki "
+            + Text(record, "misakiVersion")
+            + "; model sha256 "
+            + Head12(Text(record, "modelSha256"))
+            + ", voice pack sha256 "
+            + Head12(Text(record, "voicePackSha256"))
+            + "; render "
+            + Text(record, "renderId")
+            + "; "
+            + Int(record.GetProperty("clips").GetInt32())
+            + " clips";
+
+        static string Category(BenchReport.Case row) => row.Category.Length == 0 ? "-" : row.Category;
+
+        static List<BenchCurves.Entry> Group(List<BenchCurves.Entry> entries, string category) =>
+            entries.FindAll(e => e.C.Category == category);
+
+        static int Phrases(List<BenchCurves.Entry> entries) =>
+            BenchCurves.Phrases(BenchCurves.References(entries));
+
+        static (string PerCase, string PerHour) Rated(List<BenchCurves.Entry> group)
+        {
+            int fires = 0;
+            long samples = 0;
+            double seconds = 0;
+            foreach (BenchCurves.Entry e in group)
+            {
+                fires += BenchCurves.Fires(e.S);
+                samples += e.D.Samples;
+                seconds += (double)e.D.Samples / e.D.SampleRate;
+            }
+            (string PerCase, string PerHour) rate = BenchCurves.FalseFire(
+                fires,
+                group.Count,
+                samples,
+                group.Count > 0 ? group[0].D.SampleRate : 0
+            );
+            string n =
+                " (n="
+                + Int(Phrases(group))
+                + " phrases, "
+                + Int(group.Count)
+                + " cases; fires "
+                + Int(fires)
+                + ", "
+                + seconds.ToString("F1", CultureInfo.InvariantCulture)
+                + " s)";
+            return (rate.PerCase + n, rate.PerHour + n);
+        }
+
+        static List<(string Title, string[] Header, List<string[]> Rows)> Tables(Result voice)
+        {
+            Part clean = voice.Clean;
+            var all = new List<BenchCurves.Entry>(clean.Positives);
+            all.AddRange(clean.Negatives);
+            var latency = new List<string[]>();
+            var accuracy = new List<string[]>();
+            foreach (BenchCurves.Entry e in all)
+            {
+                BenchReport.Case r = e.Row;
+                latency.Add(new[] { r.Name, Category(r), r.FirstPartial, r.Finals, r.CommandEvent });
+                accuracy.Add(
+                    new[] { r.Name, Category(r), r.Class, Int(r.FinalCount), Int(r.ExtraFires), r.Pending, r.Wer }
+                );
+            }
+
+            List<BenchCurves.Entry> positives = clean.Positives;
+            List<BenchCurves.Entry> withIntent = positives.FindAll(e =>
+                !string.IsNullOrEmpty(e.C.ExpectedIntent)
+            );
+            List<BenchCurves.Entry> spoken = positives.FindAll(e => e.Reference.Length > 0);
+            BenchMetrics.CommandScore command = BenchMetrics.Command(
+                positives.ConvertAll(e => (e.S.Class, e.S.ExtraFires))
+            );
+            BenchMetrics.Scored scored = BenchMetrics.Score(
+                spoken.ConvertAll(e => (e.Reference, e.Hypothesis))
+            );
+            int p = Phrases(positives);
+            int pi = Phrases(withIntent);
+            int w = Phrases(spoken);
+            var totals = new List<string[]>();
+            for (int k = 0; k < JoinedScorer.Classes.Length; k++)
+                totals.Add(
+                    new[]
+                    {
+                        JoinedScorer.Classes[k],
+                        BenchCurves.Cell(Int(command.Counts[k]), p, positives.Count),
+                    }
+                );
+            totals.Add(new[] { "Intent accuracy", BenchCurves.Cell(command.Intent, pi, withIntent.Count) });
+            totals.Add(new[] { "Semantic accuracy", BenchCurves.Cell(command.Semantic, pi, withIntent.Count) });
+            totals.Add(new[] { "Phantom rate", BenchCurves.Cell(command.Phantom, pi, withIntent.Count) });
+            totals.Add(new[] { "Corpus WER", BenchCurves.Cell(scored.Wer, w, spoken.Count) });
+            totals.Add(
+                new[]
+                {
+                    "Word errors",
+                    BenchCurves.Cell(
+                        "S=" + Int(scored.S) + " D=" + Int(scored.D) + " I=" + Int(scored.I) + " N=" + Int(scored.N),
+                        w,
+                        spoken.Count
+                    ),
+                }
+            );
+            totals.Add(
+                new[] { "ECE (" + Int(BenchMetrics.EceBins) + " bins)", BenchCurves.Cell(scored.Ece, w, spoken.Count) }
+            );
+            totals.Add(new[] { "NCE", BenchCurves.Cell(scored.Nce, w, spoken.Count) });
+
+            var negatives = new List<string[]>();
+            foreach (
+                (string Name, List<BenchCurves.Entry> Group) g in new[]
+                {
+                    (BenchConditions.OutOfSet, Group(clean.Negatives, BenchConditions.OutOfSet)),
+                    (BenchConditions.NearMiss, Group(clean.Negatives, BenchConditions.NearMiss)),
+                    ("all negatives", clean.Negatives),
+                }
+            )
+            {
+                (string PerCase, string PerHour) rate = Rated(g.Group);
+                negatives.Add(new[] { g.Name, rate.PerCase, rate.PerHour });
+            }
+
+            return new List<(string Title, string[] Header, List<string[]> Rows)>
+            {
+                (voice.Id + " — latency", new[] { "Clip", "Category", "First partial", "Finals", "Command event" }, latency),
+                (voice.Id + " — accuracy", new[] { "Clip", "Category", "Class", "Finals", "Extra fires", "Pending", "WER" }, accuracy),
+                (voice.Id + " — totals over its positives", new[] { "Total", "Value" }, totals),
+                (voice.Id + " — negative set", new[] { "Group", "False fires per case", "False fires per hour" }, negatives),
+            };
+        }
+
+        internal static BenchReport.Voiced Section(Inputs x, List<Result> voices)
+        {
+            var section = new BenchReport.Voiced();
+            section.Lines.Add(x.Status);
+            if (x.Present.Count > 0 || x.Missing.Count > 0)
+            {
+                foreach (var (_, record) in x.Present)
+                    section.Lines.Add(About(record));
+                var missing = new List<string>();
+                foreach (var (id, reason) in x.Missing)
+                    missing.Add(id + " (" + reason + ")");
+                section.Lines.Add("Missing voices: " + (missing.Count == 0 ? "none" : string.Join(", ", missing)));
+            }
+            section.Lines.Add(
+                x.Present.Count == 0
+                    ? "Voiced clips: 0, no voice present"
+                    : "Voiced clips: "
+                        + Int(x.Clips.Count)
+                        + " scored, per voice "
+                        + Int(x.Present[0].Record.GetProperty("clips").GetInt32())
+                        + " clean clips"
+                        + (x.Steps.Count == 0 ? "" : " and each under " + Int(x.Steps.Count) + " conditions")
+            );
+            section.Lines.Add(
+                x.Exit == null
+                    ? "Voiced harness: not run, no voiced clip"
+                    : "Voiced harness exit: "
+                        + Int(x.Exit.Value)
+                        + "; dump end: cases "
+                        + Int(x.EndCases)
+                        + ", passed "
+                        + Int(x.EndPassed)
+            );
+            section.Lines.Add(
+                "Voices label: TTS-only (Kokoro-82M), provisional, per voice: each voice's figures stand alone, never pooled across voices, and never rank decoders"
+            );
+            foreach (Result voice in voices)
+            {
+                int positives = voice.Clean.Positives.Count;
+                int negatives = voice.Clean.Negatives.Count;
+                section.Voices.Add(
+                    (
+                        voice.Id,
+                        "TTS-only (Kokoro-82M), provisional: voice "
+                            + voice.Id
+                            + "'s "
+                            + Int(positives + negatives)
+                            + " clips alone, "
+                            + Int(positives)
+                            + " positive and "
+                            + Int(negatives)
+                            + " negative (adr-0007's stand-in negatives)"
+                            + (x.Steps.Count == 0 ? "" : ", each also under " + Int(x.Steps.Count) + " conditions")
+                            + ". Latency offsets in s from the end of the clip's last speech segment, signed, per clip, no aggregate; none: no such stamp. Totals are over its positives; its negative set's false fires, first and extra, stand apart, never netted, and zero reads \"0 — set too easy\". Every figure states its n in phrases; none spans voices.",
+                        Tables(voice)
+                    )
+                );
+            }
+            return section;
+        }
+
         static byte[] ToyWav(short level)
         {
             var y = new short[14400 + 4800 + Rate];
@@ -728,6 +1156,71 @@ namespace AbRig
                 string dt = Cache("dt", "af_heart", Record("af_heart", engine, Clip("audio/tts/t.wav", "toy", "0.2", 19200 + 2000, sha) + "," + negative), wav);
                 string o26 = dir + "/o26";
                 Bench.Expect("26", "Deliver: end + 2000, the truth stop, no voice/", Delivered(dt, o26, "af_heart") + " | " + (Directory.Exists(o26 + "/voice") ? "voice/ kept" : "no voice/"), "stop 2: truth check failed on 1/2 clips: t__af_heart.wav | no voice/");
+
+                string a64 = new string('a', 64);
+                string b64 = new string('b', 64);
+                string record27 = "{\"id\":\"af_heart\",\"licence\":\"Apache-2.0\",\"licenceSource\":\"toy\",\"engine\":\"kokoro\",\"kokoroVersion\":\"0.9.4\",\"misakiVersion\":\"0.9.4\",\"modelSha256\":\"" + a64 + "\",\"voicePackSha256\":\"" + b64 + "\",\"renderId\":\"0123456789ab\",\"clips\":4}";
+                Inputs Sidecar(string name, string named, string voices, string missing, int? exit, params string[] run)
+                {
+                    string path = dir + "/" + name + ".json";
+                    File.WriteAllText(path, "{\"status\":\"toy\",\"named\":[" + named + "],\"present\":[],\"missing\":[" + missing + "],\"voices\":[" + voices + "],\"clips\":[]}", JoinedInput.StrictUtf8);
+                    return new Inputs { VoicesPath = path, ConditionsPath = dir + "/" + name + "-conditions.json", Exit = exit, Named = new List<string>(run) };
+                }
+                string ReadOf(Inputs x) =>
+                    Bench.Caught(() =>
+                    {
+                        BenchVoices.Read(x, null);
+                        return "read";
+                    });
+                Bench.Expect("27", "Read: voices.json named other voices", ReadOf(Sidecar("r27", "\"af_heart\"", "", "", null, "af_heart", "af_bella")), "stop 2: run: " + dir + "/r27.json: written for voices af_heart; this run: af_heart, af_bella: a stale voice/");
+                Bench.Expect("28", "Read: --voice-exit none, a voice present", ReadOf(Sidecar("r28", "\"af_heart\"", record27, "", null, "af_heart")), "stop 2: run: --voice-exit none, but " + dir + "/r28.json names voices present: af_heart");
+
+                Inputs baseline = Sidecar("r29", "\"af_heart\"", "", "", null, "af_heart");
+                string got29 = ReadOf(baseline);
+                if (got29 == "read")
+                    got29 = string.Join(" | ", Section(baseline, Score(baseline, null, null, null, 0)).Lines);
+                Bench.Expect("29", "Section: baseline only, the header lines", got29, "toy | Voiced clips: 0, no voice present | Voiced harness: not run, no voiced clip | Voices label: TTS-only (Kokoro-82M), provisional, per voice: each voice's figures stand alone, never pooled across voices, and never rank decoders");
+
+                JoinedInput.Word[] Words(string spec)
+                {
+                    var words = new List<JoinedInput.Word>();
+                    foreach (string item in spec.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+                    {
+                        int at = item.LastIndexOf('@');
+                        words.Add(new JoinedInput.Word { Text = item[..at], Conf = float.Parse(item[(at + 1)..], CultureInfo.InvariantCulture) });
+                    }
+                    return words.ToArray();
+                }
+                BenchCurves.Entry Toy(string name, string category, string intent, string cls, int fires, string phrase, string hyp, long samples) =>
+                    new BenchCurves.Entry
+                    {
+                        C = new JoinedInput.ManifestCase { Name = name, Category = category, ExpectedIntent = intent, Phrase = phrase },
+                        D = new JoinedInput.DumpCase { Name = name, Samples = samples, SampleRate = Rate },
+                        S = new JoinedScorer.Outcome { Class = cls, FireTimes = new double[fires], ExtraFires = Math.Max(0, fires - 1) },
+                        Reference = BenchMetrics.Reference(phrase, null),
+                        Hypothesis = Words(hyp),
+                        Row = new BenchReport.Case { Name = name, Category = category, Class = cls, FirstPartial = "-0.100", Finals = "+0.200", CommandEvent = "none", FinalCount = 1, Pending = "-", Wer = "0.0000" },
+                        Source = name,
+                        Condition = "clean",
+                    };
+                var voice30 = new Result { Id = "af_heart", Record = JoinedInput.ParseObject(record27, "toy record") };
+                voice30.Clean.Positives.Add(Toy("p1__af_heart.wav", "clean", "fire", "correct-fire", 1, "fire", "fire@1", Rate));
+                voice30.Clean.Positives.Add(Toy("p2__af_heart.wav", "clean", "cease_fire", "missed", 0, "cease fire", "cease@0.5", Rate));
+                voice30.Clean.Negatives.Add(Toy("n1__af_heart.wav", BenchConditions.OutOfSet, "", "correct-no-fire", 0, "stand by", "", 2 * Rate));
+                voice30.Clean.Negatives.Add(Toy("n2__af_heart.wav", BenchConditions.NearMiss, "", "false-fire", 2, "hold fire", "", Rate));
+                var x30 = new Inputs { Status = "voices: 1/2 named voices present, 4 clips written to voice/", Exit = 1, EndCases = 4, EndPassed = 0, Clips = new Dictionary<string, (string Source, string Voice, string Condition)>(StringComparer.Ordinal) };
+                x30.Present.Add(("af_heart", voice30.Record));
+                x30.Missing.Add(("af_bella", "no directory"));
+                foreach (string name in new[] { "p1", "p2", "n1", "n2" })
+                    x30.Clips.Add(name + "__af_heart.wav", (name + ".wav", "af_heart", "clean"));
+                BenchReport.Voiced section30 = Section(x30, new List<Result> { voice30 });
+                Bench.Expect("30", "Section: one voice present, one missing, the header lines", string.Join(" | ", section30.Lines), "voices: 1/2 named voices present, 4 clips written to voice/ | Voice af_heart: licence Apache-2.0 (toy); engine kokoro; kokoro 0.9.4, misaki 0.9.4; model sha256 aaaaaaaaaaaa, voice pack sha256 bbbbbbbbbbbb; render 0123456789ab; 4 clips | Missing voices: af_bella (no directory) | Voiced clips: 4 scored, per voice 4 clean clips | Voiced harness exit: 1; dump end: cases 4, passed 0 | Voices label: TTS-only (Kokoro-82M), provisional, per voice: each voice's figures stand alone, never pooled across voices, and never rank decoders");
+                var tables30 = section30.Voices[0].Tables;
+                Bench.Expect("31", "Section: the tables, a row per clip", string.Join(" | ", tables30.ConvertAll(t => t.Title + " " + t.Rows.Count)), "af_heart — latency 4 | af_heart — accuracy 4 | af_heart — totals over its positives 13 | af_heart — negative set 3");
+                var totals30 = tables30[2].Rows;
+                Bench.Expect("32", "Section: totals over the positives, each with its n", string.Join(" | ", totals30[0][1], totals30[4][1], totals30[6][1], totals30[9][1], totals30[10][1], totals30[11][1], totals30[12][1]), "1 (n=2 phrases, 2 cases) | 1 (n=2 phrases, 2 cases) | 0.5000 (n=2 phrases, 2 cases) | 0.3333 (n=2 phrases, 2 cases) | S=0 D=1 I=0 N=3 (n=2 phrases, 2 cases) | 0.2500 (n=2 phrases, 2 cases) | undefined (all words right) (n=2 phrases, 2 cases)");
+                var negatives30 = tables30[3].Rows;
+                Bench.Expect("33", "Section: the negative set's false fires apart, by group", string.Join(" | ", negatives30[0][1], negatives30[1][1], negatives30[1][2], negatives30[2][1], negatives30[2][2]), "0 — set too easy (n=1 phrases, 1 cases; fires 0, 2.0 s) | 2.0000 (n=1 phrases, 1 cases; fires 2, 1.0 s) | 7200.0000 (n=1 phrases, 1 cases; fires 2, 1.0 s) | 1.0000 (n=2 phrases, 2 cases; fires 2, 3.0 s) | 2400.0000 (n=2 phrases, 2 cases; fires 2, 3.0 s)");
             }
             finally
             {
