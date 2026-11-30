@@ -11,9 +11,27 @@ using System.Globalization;
 using System.IO;
 using System.Security.Cryptography;
 using System.Text;
-using System.Text.Encodings.Web;
 using System.Text.Json;
 using VoXR.Commands;
+using Clip = (
+    string File,
+    string Source,
+    string Condition,
+    short[] Y,
+    (long Start, long End)[] Speech,
+    double T,
+    int Draws,
+    double Level,
+    double Snr,
+    double Peak,
+    double Rt60,
+    double NoiseRms,
+    string Partner,
+    double Rms,
+    string Response,
+    string Interferer,
+    long Offset
+);
 using Source = (AbRig.JoinedInput.ManifestCase C, System.Text.Json.JsonElement Raw);
 using Surveyed = (
     System.Collections.Generic.List<(string Id, System.Text.Json.JsonElement Record)> Present,
@@ -361,33 +379,16 @@ namespace AbRig
             );
         }
 
-        static void WriteJson(string path, Action<Utf8JsonWriter> body)
-        {
-            using (var stream = new FileStream(path, FileMode.CreateNew))
-            {
-                using (
-                    var w = new Utf8JsonWriter(
-                        stream,
-                        new JsonWriterOptions
-                        {
-                            Indented = true,
-                            NewLine = "\n",
-                            Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
-                        }
-                    )
-                )
-                    body(w);
-                stream.WriteByte((byte)'\n');
-            }
-        }
-
         static void Deliver(
             string outDir,
             string audioRoot,
             JsonElement harness,
             List<string> ids,
             List<Source> set,
-            Surveyed surveyed
+            Surveyed surveyed,
+            ulong seed,
+            List<BenchConditions.Step> steps,
+            BenchConditions.AddOns a
         )
         {
             string voice = outDir + "/voice";
@@ -407,35 +408,10 @@ namespace AbRig
                     copies.Add((name, id, s, clip));
                 }
             }
+            var crossed = new List<(Clip K, JoinedInput.ManifestCase C, int Copy)>();
 
-            if (copies.Count > 0)
-            {
-                WriteJson(
-                    voice + "/pin.json",
-                    w =>
-                    {
-                        w.WriteStartObject();
-                        foreach (JsonProperty p in harness.EnumerateObject())
-                        {
-                            if (p.Name != "cases")
-                            {
-                                p.WriteTo(w);
-                                continue;
-                            }
-                            w.WriteStartArray("cases");
-                            foreach (var k in copies)
-                            {
-                                w.WriteStartObject();
-                                w.WriteString("file", k.Name);
-                                w.WriteEndObject();
-                            }
-                            w.WriteEndArray();
-                        }
-                        w.WriteEndObject();
-                    }
-                );
-
-                WriteJson(
+            void Manifest() =>
+                BenchConditions.WriteJson(
                     voice + "/manifest.json",
                     w =>
                     {
@@ -454,24 +430,96 @@ namespace AbRig
                                     p.WriteTo(w);
                             w.WriteEndObject();
                         }
+                        foreach (var (k, c, _) in crossed)
+                            BenchConditions.WriteCase(w, "voice/" + k.File, k.Speech, c);
                         w.WriteEndArray();
                         w.WriteEndObject();
                     }
                 );
 
+            if (copies.Count > 0)
+            {
+                Manifest();
                 JoinedInput.Manifest back = JoinedInput.ReadManifest(voice + "/manifest.json");
                 try
                 {
                     Bench.TruthCheck(back, outDir);
+                    if (steps != null)
+                        for (int i = 0; i < back.Cases.Count; i++)
+                        {
+                            JoinedInput.ManifestCase c = back.Cases[i];
+                            double[] source = BenchConditions.ToDouble(
+                                Bench.ReadPcm(Path.Combine(outDir, c.File))
+                            );
+                            var speeds = new Dictionary<
+                                int,
+                                (double[] S1, (long Start, long End)[] Speech)
+                            >();
+                            foreach (BenchConditions.Step step in steps)
+                            {
+                                if (!speeds.TryGetValue(step.Speed, out var speed))
+                                {
+                                    speed = BenchConditions.Speeded(c, step, source);
+                                    speeds.Add(step.Speed, speed);
+                                }
+                                Clip k = BenchConditions.SpeechClip(seed, c, step, speed, a);
+                                BenchConditions.WriteWav(voice + "/" + k.File, k.Y);
+                                k.Y = null;
+                                crossed.Add((k, c, i));
+                            }
+                        }
                 }
                 catch (JoinedInput.Stop)
                 {
                     Directory.Delete(voice, true);
                     throw;
                 }
+                if (steps != null)
+                {
+                    File.Delete(voice + "/manifest.json");
+                    Manifest();
+                    JoinedInput.ReadManifest(voice + "/manifest.json");
+                    var clips = new List<Clip>();
+                    foreach (JoinedInput.ManifestCase c in back.Cases)
+                        clips.Add(BenchConditions.Clean(c, null));
+                    foreach (var (k, _, _) in crossed)
+                        clips.Add(k);
+                    BenchConditions.WriteConditions(voice + "/conditions.json", seed, steps, a, clips);
+                }
+
+                BenchConditions.WriteJson(
+                    voice + "/pin.json",
+                    w =>
+                    {
+                        w.WriteStartObject();
+                        foreach (JsonProperty p in harness.EnumerateObject())
+                        {
+                            if (p.Name != "cases")
+                            {
+                                p.WriteTo(w);
+                                continue;
+                            }
+                            w.WriteStartArray("cases");
+                            foreach (var k in copies)
+                            {
+                                w.WriteStartObject();
+                                w.WriteString("file", k.Name);
+                                w.WriteEndObject();
+                            }
+                            foreach (var (k, _, _) in crossed)
+                            {
+                                w.WriteStartObject();
+                                w.WriteString("file", k.File);
+                                w.WriteEndObject();
+                            }
+                            w.WriteEndArray();
+                        }
+                        w.WriteEndObject();
+                    }
+                );
             }
 
-            WriteJson(
+            BenchConditions.WriteJson(
                 voice + "/voices.json",
                 w =>
                 {
@@ -518,6 +566,15 @@ namespace AbRig
                         w.WriteString("condition", "clean");
                         w.WriteEndObject();
                     }
+                    foreach (var (k, _, i) in crossed)
+                    {
+                        w.WriteStartObject();
+                        w.WriteString("file", k.File);
+                        w.WriteString("source", copies[i].S.C.Name);
+                        w.WriteString("voice", copies[i].Id);
+                        w.WriteString("condition", k.Condition);
+                        w.WriteEndObject();
+                    }
                     w.WriteEndArray();
                     w.WriteEndObject();
                 }
@@ -533,11 +590,20 @@ namespace AbRig
             string outDir,
             string voices,
             string negativesPath,
-            string audioRoot
+            string audioRoot,
+            string condition,
+            string seedText
         )
         {
             List<string> ids = Pick(voices);
             OutCheck(outDir);
+            ulong seed = 0;
+            List<BenchConditions.Step> steps = null;
+            if (condition != null)
+            {
+                seed = BenchConditions.ParseSeed(seedText);
+                steps = BenchConditions.Steps(condition, Directory.Exists(audioRoot + "/game-audio"));
+            }
             Bench.FastPrelude(dumpPath, null, manifestPath, pinPath, root);
             Fresh(outDir);
             List<Source> set = Set(manifestPath, negativesPath);
@@ -546,7 +612,9 @@ namespace AbRig
                 harnessPin
             );
             Surveyed surveyed = Survey(ids, audioRoot, set);
-            Deliver(outDir, audioRoot, harness, ids, set, surveyed);
+            BenchConditions.AddOns a =
+                steps != null && surveyed.Present.Count > 0 ? BenchConditions.AddOnsAt(audioRoot) : null;
+            Deliver(outDir, audioRoot, harness, ids, set, surveyed, seed, steps, a);
             foreach (string id in ids)
             {
                 foreach (var (p, record) in surveyed.Present)
@@ -564,6 +632,20 @@ namespace AbRig
                         Console.Out.WriteLine("voices: " + id + ": missing: " + reason);
             }
             Console.Out.WriteLine(surveyed.Status);
+            if (a != null)
+            {
+                int clean = surveyed.Present.Count * set.Count;
+                Console.Out.WriteLine(
+                    "voices: crossed "
+                        + Int(clean)
+                        + " voiced clips x "
+                        + Int(steps.Count)
+                        + " conditions: "
+                        + Int(clean * steps.Count)
+                        + " conditioned clips written to voice/, seed "
+                        + seed.ToString(CultureInfo.InvariantCulture)
+                );
+            }
             return 0;
         }
 
@@ -633,37 +715,77 @@ namespace AbRig
             if (present.Count == 0)
                 return;
 
-            JoinedInput.Dump dump = JoinedInput.ReadDump(x.DumpPath, null);
-            if (dump.Schema != 2)
-                throw new JoinedInput.Stop(2, x.DumpPath + ": schema 1, no positions");
-            JoinedInput.Manifest manifest = JoinedInput.ReadManifest(x.ManifestPath);
-            JoinedInput.Join(dump, manifest, null, pinned: false);
-            var failed = new List<string>();
-            foreach (JoinedInput.DumpCase c in dump.Cases)
-                if (c.Failures.Count > 0)
-                    failed.Add(
-                        "run: voiced clip \"" + c.Name + "\": failed decode: " + string.Join("; ", c.Failures)
-                    );
-            if (failed.Count > 0)
+            if (curves != null)
             {
-                failed.Add("run: no report");
-                throw new JoinedInput.Stop(2, failed.ToArray());
+                var crossed = new BenchCurves.Inputs
+                {
+                    DumpPath = x.DumpPath,
+                    ManifestPath = x.ManifestPath,
+                    ConditionsPath = x.ConditionsPath,
+                    Verb = "run",
+                    Exit = x.Exit.Value,
+                    Condition = curves.Condition,
+                    Seed = curves.Seed,
+                    Pace = null,
+                };
+                BenchCurves.Read(crossed);
+                x.Dump = crossed.Dump;
+                x.Manifest = crossed.Manifest;
+                x.Steps = crossed.Steps;
+                x.EndCases = crossed.EndCases;
+                x.EndPassed = crossed.EndPassed;
+                var differ = new List<string>();
+                foreach (KeyValuePair<string, (string Source, string Condition)> k in crossed.Clips)
+                    if (x.Clips.TryGetValue(k.Key, out var clip) && clip.Condition != k.Value.Condition)
+                        differ.Add(
+                            "run: "
+                                + x.VoicesPath
+                                + ": clip \""
+                                + k.Key
+                                + "\" is condition "
+                                + clip.Condition
+                                + ", "
+                                + x.ConditionsPath
+                                + "'s "
+                                + k.Value.Condition
+                        );
+                if (differ.Count > 0)
+                    throw new JoinedInput.Stop(2, differ.ToArray());
             }
-            string[] lines = JoinedInput.SplitLines(
-                File.ReadAllText(x.DumpPath, JoinedInput.StrictUtf8)
-            );
-            JsonElement end = JoinedInput.ParseObject(
-                lines[lines.Length - 1],
-                x.DumpPath + ":" + lines.Length
-            );
-            x.Dump = dump;
-            x.Manifest = manifest;
-            x.EndCases = end.GetProperty("cases").GetInt64();
-            x.EndPassed = end.GetProperty("passed").GetInt64();
+            else
+            {
+                JoinedInput.Dump dump = JoinedInput.ReadDump(x.DumpPath, null);
+                if (dump.Schema != 2)
+                    throw new JoinedInput.Stop(2, x.DumpPath + ": schema 1, no positions");
+                JoinedInput.Manifest manifest = JoinedInput.ReadManifest(x.ManifestPath);
+                JoinedInput.Join(dump, manifest, null, pinned: false);
+                var failed = new List<string>();
+                foreach (JoinedInput.DumpCase c in dump.Cases)
+                    if (c.Failures.Count > 0)
+                        failed.Add(
+                            "run: voiced clip \"" + c.Name + "\": failed decode: " + string.Join("; ", c.Failures)
+                        );
+                if (failed.Count > 0)
+                {
+                    failed.Add("run: no report");
+                    throw new JoinedInput.Stop(2, failed.ToArray());
+                }
+                string[] lines = JoinedInput.SplitLines(
+                    File.ReadAllText(x.DumpPath, JoinedInput.StrictUtf8)
+                );
+                JsonElement end = JoinedInput.ParseObject(
+                    lines[lines.Length - 1],
+                    x.DumpPath + ":" + lines.Length
+                );
+                x.Dump = dump;
+                x.Manifest = manifest;
+                x.EndCases = end.GetProperty("cases").GetInt64();
+                x.EndPassed = end.GetProperty("passed").GetInt64();
+            }
 
             var names = new HashSet<string>(StringComparer.Ordinal);
             var unjoined = new List<string>();
-            foreach (JoinedInput.ManifestCase c in manifest.Cases)
+            foreach (JoinedInput.ManifestCase c in x.Manifest.Cases)
             {
                 names.Add(c.Name);
                 if (!x.Clips.TryGetValue(c.Name, out var clip))
@@ -814,7 +936,10 @@ namespace AbRig
             return (rate.PerCase + n, rate.PerHour + n);
         }
 
-        static List<(string Title, string[] Header, List<string[]> Rows)> Tables(Result voice)
+        static List<(string Title, string[] Header, List<string[]> Rows)> Tables(
+            Result voice,
+            List<BenchConditions.Step> steps
+        )
         {
             Part clean = voice.Clean;
             var all = new List<BenchCurves.Entry>(clean.Positives);
@@ -887,13 +1012,64 @@ namespace AbRig
                 negatives.Add(new[] { g.Name, rate.PerCase, rate.PerHour });
             }
 
-            return new List<(string Title, string[] Header, List<string[]> Rows)>
+            var tables = new List<(string Title, string[] Header, List<string[]> Rows)>
             {
                 (voice.Id + " — latency", new[] { "Clip", "Category", "First partial", "Finals", "Command event" }, latency),
                 (voice.Id + " — accuracy", new[] { "Clip", "Category", "Class", "Finals", "Extra fires", "Pending", "WER" }, accuracy),
                 (voice.Id + " — totals over its positives", new[] { "Total", "Value" }, totals),
                 (voice.Id + " — negative set", new[] { "Group", "False fires per case", "False fires per hour" }, negatives),
             };
+
+            var speeds = new List<List<BenchConditions.Step>>();
+            foreach (BenchConditions.Step step in steps)
+            {
+                if (speeds.Count == 0 || speeds[^1][0].Speed != step.Speed || speeds[^1][0].Game != step.Game)
+                    speeds.Add(new List<BenchConditions.Step>());
+                speeds[^1].Add(step);
+            }
+            foreach (List<BenchConditions.Step> group in speeds)
+            {
+                string title =
+                    voice.Id
+                    + " — "
+                    + (group[0].Game ? "SIR" : "Speed " + Int(group[0].Speed / 10) + "." + Int(group[0].Speed % 10));
+                var curveHeader = new List<string> { "Metric", "clean" };
+                var negativeHeader = new List<string> { "Group", "Rate", "clean" };
+                var parts = new List<Part> { clean };
+                foreach (BenchConditions.Step step in group)
+                {
+                    curveHeader.Add(step.Id);
+                    negativeHeader.Add(step.Id);
+                    parts.Add(voice.Crossed[step.Id]);
+                }
+                List<string[]> columns = parts.ConvertAll(part => BenchCurves.Column(part.Positives, part.Negatives));
+                var curveRows = new List<string[]>();
+                for (int m = 0; m < BenchCurves.Metrics.Length; m++)
+                {
+                    var row = new List<string> { BenchCurves.Metrics[m] };
+                    foreach (string[] column in columns)
+                        row.Add(column[m]);
+                    curveRows.Add(row.ToArray());
+                }
+                tables.Add((title, curveHeader.ToArray(), curveRows));
+
+                var negativeRows = new List<string[]>();
+                foreach (string category in new[] { BenchConditions.OutOfSet, BenchConditions.NearMiss })
+                {
+                    var perCase = new List<string> { category, "per case" };
+                    var perHour = new List<string> { category, "per hour" };
+                    foreach (Part part in parts)
+                    {
+                        (string PerCase, string PerHour) rate = Rated(Group(part.Negatives, category));
+                        perCase.Add(rate.PerCase);
+                        perHour.Add(rate.PerHour);
+                    }
+                    negativeRows.Add(perCase.ToArray());
+                    negativeRows.Add(perHour.ToArray());
+                }
+                tables.Add((title + " negatives", negativeHeader.ToArray(), negativeRows));
+            }
+            return tables;
         }
 
         internal static BenchReport.Voiced Section(Inputs x, List<Result> voices)
@@ -949,8 +1125,14 @@ namespace AbRig
                             + Int(negatives)
                             + " negative (adr-0007's stand-in negatives)"
                             + (x.Steps.Count == 0 ? "" : ", each also under " + Int(x.Steps.Count) + " conditions")
-                            + ". Latency offsets in s from the end of the clip's last speech segment, signed, per clip, no aggregate; none: no such stamp. Totals are over its positives; its negative set's false fires, first and extra, stand apart, never netted, and zero reads \"0 — set too easy\". Every figure states its n in phrases; none spans voices.",
-                        Tables(voice)
+                            + ". Latency offsets in s from the end of the clip's last speech segment, signed, per clip, no aggregate; none: no such stamp. Totals are over its positives; its negative set's false fires, first and extra, stand apart, never netted, and zero reads \"0 — set too easy\"."
+                            + (
+                                x.Steps.Count == 0
+                                    ? ""
+                                    : " Curves: one table per speed, a column per condition and this voice's clean clips as the clean column over the same cases, its negatives' false fires in a table apart."
+                            )
+                            + " Every figure states its n in phrases; none spans voices.",
+                        Tables(voice, x.Steps)
                     )
                 );
             }
@@ -1091,7 +1273,7 @@ namespace AbRig
                         return Bench.Caught(() =>
                         {
                             var ids = new List<string>(named);
-                            Deliver(outDir, root, harness, ids, set, Survey(ids, root, set));
+                            Deliver(outDir, root, harness, ids, set, Survey(ids, root, set), 0, null, null);
                             return "delivered";
                         });
                     }
@@ -1221,6 +1403,24 @@ namespace AbRig
                 Bench.Expect("32", "Section: totals over the positives, each with its n", string.Join(" | ", totals30[0][1], totals30[4][1], totals30[6][1], totals30[9][1], totals30[10][1], totals30[11][1], totals30[12][1]), "1 (n=2 phrases, 2 cases) | 1 (n=2 phrases, 2 cases) | 0.5000 (n=2 phrases, 2 cases) | 0.3333 (n=2 phrases, 2 cases) | S=0 D=1 I=0 N=3 (n=2 phrases, 2 cases) | 0.2500 (n=2 phrases, 2 cases) | undefined (all words right) (n=2 phrases, 2 cases)");
                 var negatives30 = tables30[3].Rows;
                 Bench.Expect("33", "Section: the negative set's false fires apart, by group", string.Join(" | ", negatives30[0][1], negatives30[1][1], negatives30[1][2], negatives30[2][1], negatives30[2][2]), "0 — set too easy (n=1 phrases, 1 cases; fires 0, 2.0 s) | 2.0000 (n=1 phrases, 1 cases; fires 2, 1.0 s) | 7200.0000 (n=1 phrases, 1 cases; fires 2, 1.0 s) | 1.0000 (n=2 phrases, 2 cases; fires 2, 3.0 s) | 2400.0000 (n=2 phrases, 2 cases; fires 2, 3.0 s)");
+
+                Inputs stale34 = Sidecar("r34", "\"af_heart\"", "", "", null, "af_heart");
+                File.WriteAllText(stale34.ConditionsPath, "{}", JoinedInput.StrictUtf8);
+                Bench.Expect("34", "Read: voice/conditions.json, no condition named", ReadOf(stale34), "stop 2: run: " + dir + "/r34-conditions.json exists, but this run names no condition: a stale voice/");
+
+                string step35 = "s1.0-snr20";
+                voice30.Crossed.Add(step35, new Part());
+                BenchCurves.Entry p35 = Toy("p1__af_heart__" + step35 + ".wav", "clean", "fire", "missed", 0, "fire", "", Rate);
+                BenchCurves.Entry n35 = Toy("n2__af_heart__" + step35 + ".wav", BenchConditions.NearMiss, "", "false-fire", 1, "hold fire", "", Rate);
+                voice30.Crossed[step35].Positives.Add(p35);
+                voice30.Crossed[step35].Negatives.Add(n35);
+                x30.Steps = BenchConditions.Steps(step35, false);
+                var tables35 = Section(x30, new List<Result> { voice30 }).Voices[0].Tables;
+                Bench.Expect("35", "Section crossed: a curve and its negatives per speed", string.Join(" | ", tables35.ConvertAll(t => t.Title + " " + string.Join(",", t.Header))), "af_heart — latency Clip,Category,First partial,Finals,Command event | af_heart — accuracy Clip,Category,Class,Finals,Extra fires,Pending,WER | af_heart — totals over its positives Total,Value | af_heart — negative set Group,False fires per case,False fires per hour | af_heart — Speed 1.0 Metric,clean,s1.0-snr20 | af_heart — Speed 1.0 negatives Group,Rate,clean,s1.0-snr20");
+                var curve35 = tables35[4].Rows;
+                var negative35 = tables35[5].Rows;
+                Bench.Expect("36", "Section crossed: the clean column is the voice's clean clips", string.Join(" | ", curve35[0][1], curve35[0][2], curve35[6][1], curve35[6][2]), "0.5000 (n=2 phrases, 2 cases) | 0.0000 (n=1 phrases, 1 cases) | 1.0000 (n=2 phrases, 2 cases) | 1.0000 (n=1 phrases, 1 cases)");
+                Bench.Expect("37", "Section crossed: negatives by group, per case and per hour", string.Join(" | ", negative35[0][2], negative35[0][3], negative35[3][3]), "0 — set too easy (n=1 phrases, 1 cases; fires 0, 2.0 s) | undefined (no negative cases) (n=0 phrases, 0 cases; fires 0, 0.0 s) | 3600.0000 (n=1 phrases, 1 cases; fires 1, 1.0 s)");
             }
             finally
             {

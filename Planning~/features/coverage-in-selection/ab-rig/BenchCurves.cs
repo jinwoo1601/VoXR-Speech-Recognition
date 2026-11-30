@@ -64,7 +64,7 @@ namespace AbRig
             BenchConditions.Silence,
         };
 
-        static readonly string[] Metrics =
+        internal static readonly string[] Metrics =
         {
             "Intent accuracy",
             "Semantic accuracy",
@@ -261,7 +261,7 @@ namespace AbRig
             return basis;
         }
 
-        static string[] Column(List<Entry> basis, List<Entry> negatives)
+        internal static string[] Column(List<Entry> basis, List<Entry> negatives)
         {
             var positives = new List<Entry>();
             var spoken = new List<Entry>();

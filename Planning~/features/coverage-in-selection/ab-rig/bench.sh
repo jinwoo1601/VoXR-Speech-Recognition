@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # =============================================================================
-# Purpose:  Run script for the bench: confgen, the harness's --dump run (on a pin copy for a named configuration), stage and build a ref, --bench run; with --paced, the --paced 16384 pass and --bench matched-check, then the --paced PACE pass before --bench run; with --condition and --seed, --bench condition after the build, the harness on <out>/cond, then --bench run with the conditioned block; --audio-root names the add-on root --bench condition and --bench voice read; with --paced and one --condition, both paced passes replay <out>/cond with its pin copy, and --bench matched-check and run pair them with the conditioned dump; with --voices, --bench voice after the build, the harness on <out>/voice when voice/pin.json exists, then --bench run with the voice block
+# Purpose:  Run script for the bench: confgen, the harness's --dump run (on a pin copy for a named configuration), stage and build a ref, --bench run; with --paced, the --paced 16384 pass and --bench matched-check, then the --paced PACE pass before --bench run; with --condition and --seed, --bench condition after the build, the harness on <out>/cond, then --bench run with the conditioned block; --audio-root names the add-on root --bench condition and --bench voice read; with --paced and one --condition, both paced passes replay <out>/cond with its pin copy, and --bench matched-check and run pair them with the conditioned dump; with --voices, --bench voice after the build (with --condition and --seed, each voiced clip also under each condition), the harness on <out>/voice when voice/pin.json exists, then --bench run with the voice block
 # Layer:    Planning.AbRig
 # Owns:     (script, no public types)
 # Depends:  stage.sh, Bench, BenchConditions, BenchVoices, vosk-bridge-harness, confgen, py
@@ -68,7 +68,6 @@ GAIN_RE='^(0|-[0-9]*[1-9][0-9]*(\.[0-9]+)?|-[0-9]+\.[0-9]*[1-9][0-9]*)$'
 [ -z "$AUDIO_ROOT" ] || [ -n "$CONDITION$VOICES" ] || die "--audio-root needs --voices or --condition"
 [ -z "$PACED" ] || [ "$CONDITION" != grid ] || die "--condition grid with --paced: pacing the grid is refused (adr-0003); name one condition"
 [ -z "$VOICES" ] || [ -z "$PACED" ] || die "--voices with --paced: paced voices are refused (adr-0003)"
-[ -z "$VOICES" ] || [ -z "$CONDITION" ] || die "--voices with --condition is not built yet (bench-voices Phase 4)"
 
 REF="${REF:-WORKTREE}"
 PIN="${PIN:-NativeBridge~/harness/expectations.json}"
@@ -191,7 +190,8 @@ VOICE_EXIT=none
 if [ -n "$VOICES" ]; then
   (cd "$OUT/stage" && dotnet run --no-build -- --bench voice --dump "$OUT_W/dump.jsonl" \
     --manifest "$MANIFEST_W" --pin "$PIN_W" --fixtures-root "$ROOT_W" --harness-pin "$HPIN_W" \
-    --out "$OUT_W" --voices "$VOICES" --negatives "$NEGATIVES_W" --audio-root "$AUDIO_W") || exit $?
+    --out "$OUT_W" --voices "$VOICES" --negatives "$NEGATIVES_W" --audio-root "$AUDIO_W" \
+    ${CONDITION:+--condition "$CONDITION" --seed "$SEED"}) || exit $?
   if [ -f "$OUT/voice/pin.json" ]; then
     rc=0
     (cd "NativeBridge~" && ./build-windows/bin/vosk-bridge-harness.exe --model "$OUT_W/model" \

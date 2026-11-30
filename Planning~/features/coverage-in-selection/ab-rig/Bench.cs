@@ -123,8 +123,10 @@ namespace AbRig
                 }
                 if (verb == "voice")
                 {
+                    bool crossed =
+                        args.Length == 24 && args[20] == "--condition" && args[22] == "--seed";
                     if (
-                        args.Length != 20
+                        (args.Length != 20 && !crossed)
                         || args[2] != "--dump"
                         || args[4] != "--manifest"
                         || args[6] != "--pin"
@@ -137,7 +139,7 @@ namespace AbRig
                     )
                         throw new JoinedInput.Stop(
                             2,
-                            "usage: --bench voice --dump <dump.jsonl> --manifest <manifest.json> --pin <expectations.json> --fixtures-root <dir> --harness-pin <pin.json> --out <dir> --voices all|<id>[,<id>...] --negatives <manifest.json> --audio-root <dir>"
+                            "usage: --bench voice --dump <dump.jsonl> --manifest <manifest.json> --pin <expectations.json> --fixtures-root <dir> --harness-pin <pin.json> --out <dir> --voices all|<id>[,<id>...] --negatives <manifest.json> --audio-root <dir> [--condition <name> --seed <n>]"
                         );
                     return BenchVoices.Voice(
                         args[3],
@@ -148,7 +150,9 @@ namespace AbRig
                         args[13],
                         args[15],
                         args[17],
-                        args[19]
+                        args[19],
+                        crossed ? args[21] : null,
+                        crossed ? args[23] : null
                     );
                 }
                 BenchVoices.Inputs voices = null;
@@ -293,11 +297,6 @@ namespace AbRig
                     throw new JoinedInput.Stop(
                         2,
                         "run: --voices with --paced: paced voices are refused (adr-0003)"
-                    );
-                if (voices != null && curves != null)
-                    throw new JoinedInput.Stop(
-                        2,
-                        "run: --voices with --condition is not built yet (bench-voices Phase 4)"
                     );
                 return FastRun(
                     args[3],
