@@ -13,6 +13,7 @@ import json
 import shutil
 import sys
 import tempfile
+import types
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -171,6 +172,8 @@ def render_kokoro(ids, cases, root, model_dir):
                     refused += 1
     if refused:
         sys.exit(1)
+    # kokoro/pipeline.py imports misaki.espeak unconditionally; voices.sh uninstalls that GPL fallback, so an empty module stands in.
+    sys.modules.setdefault("misaki.espeak", types.ModuleType("misaki.espeak"))
     from kokoro import KModel, KPipeline
     model = KModel(config=str(config), model=str(weights))
     pipelines = {code: KPipeline(lang_code=code, model=model) for code in langs}

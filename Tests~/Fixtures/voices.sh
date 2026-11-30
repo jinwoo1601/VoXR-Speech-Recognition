@@ -3,7 +3,7 @@
 # Purpose:  Bootstrap the Kokoro toolchain and render the bench's voiced set, or render the Piper stand-in (--stand-in) or self-check (--self-check)
 # Layer:    Tests.Fixtures
 # Owns:     (script, no public types)
-# Depends:  generate.sh's Piper venv and voice (--stand-in, --self-check); Python >=3.10,<3.13 via VOXR_PYTHON, py -3, python3 or python for the Kokoro venv (venv-installed: kokoro, soxr, numpy)
+# Depends:  generate.sh's Piper venv and voice (--stand-in, --self-check); Python >=3.10,<3.13 via VOXR_PYTHON, py -3, python3 or python for the Kokoro venv (venv-installed: kokoro, soxr, numpy, en_core_web_sm; espeakng-loader and phonemizer-fork removed)
 # =============================================================================
 set -euo pipefail
 
@@ -90,6 +90,10 @@ if [ ! -x "$KBIN/python$EXE" ]; then
     $PY -m venv "$KVENV"
     if [ -d "$KVENV/Scripts" ]; then KBIN="$KVENV/Scripts"; EXE=.exe; else KBIN="$KVENV/bin"; EXE=; fi
     "$KBIN/pip$EXE" install --quiet "kokoro==0.9.4" "soxr==1.1.0" numpy
+fi
+"$KBIN/pip$EXE" uninstall --quiet -y espeakng-loader phonemizer-fork
+if ! "$KBIN/python$EXE" -c "import en_core_web_sm" >/dev/null 2>&1; then
+    "$KBIN/pip$EXE" install --quiet "https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl"
 fi
 
 "$KBIN/python$EXE" -B -c '
