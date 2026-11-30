@@ -82,6 +82,8 @@ def parse_args(argv):
         return None, f"bad argument: {argv[0]}"
     if len(argv) < 2 or not argv[1]:
         return None, "bad argument: --base needs a ref"
+    if argv[1].startswith("-"):
+        return None, f"bad argument: --base {argv[1]}"
     if len(argv) > 2:
         return None, f"bad argument: {argv[2]}"
     return argv[1], None
@@ -96,7 +98,7 @@ def run_logged(argv, log, cwd=TREE):
 
 def changed_paths(base):
     done = subprocess.run(
-        ["git", "-C", TREE, "diff", "--name-only", "-z", f"{base}...HEAD"],
+        ["git", "-C", TREE, "diff", "--name-only", "--no-renames", "-z", f"{base}...HEAD"],
         capture_output=True,
         encoding="utf-8",
         errors="replace",
@@ -135,7 +137,7 @@ def leftovers(porcelain):
     return found
 
 
-def tests_leftovers(log):
+def tests_leftovers(log, paths=()):
     done = run_logged(["git", "-C", TREE, "status", "--porcelain", "--untracked-files=normal"], log)
     if done.returncode != 0:
         return STOP, f"git status exited {done.returncode}"
@@ -145,7 +147,7 @@ def tests_leftovers(log):
     return GREEN, "no Tests or Tests.meta in git status"
 
 
-def native_arm64(log):
+def native_arm64(log, paths=()):
     so = f"{TREE}/{SO}"
     try:
         os.remove(so)
@@ -170,7 +172,9 @@ def expected_cases():
     return len(cases) if isinstance(cases, list) else None
 
 
-def native_desktop(log, prefix=DESKTOP_PREFIX, harness=DESKTOP_HARNESS):
+def native_desktop(log, paths=(), prefix=DESKTOP_PREFIX, harness=DESKTOP_HARNESS):
+    if EXPECTATIONS in paths:
+        return STOP, f"{EXPECTATIONS} changed in the diff: a re-pin, for the human's verdict"
     vendor = f"{TREE}/NativeBridge~/vendor"
     missing = [name for name, present in VENDOR if not present(f"{vendor}/{name}")]
     if missing:
@@ -209,7 +213,7 @@ def recipe_listing():
     return "\n".join(lines[first:end]) + "\n"
 
 
-def samples(log):
+def samples(log, paths=()):
     listing = recipe_listing()
     if listing is None:
         return STOP, f"no ```xml block after {LISTING_HEADING!r} in {RECIPE}"
@@ -248,7 +252,7 @@ def tail(log):
         return []
 
 
-def run_gates(chosen):
+def run_gates(chosen, paths=()):
     os.makedirs(LOGS, exist_ok=True)
     kinds = []
     for gate, picked in zip(GATES, chosen):
@@ -258,7 +262,7 @@ def run_gates(chosen):
         log = f"{LOGS}/{gate.name.replace(' ', '-')}.log"
         open(log, "w").close()
         try:
-            kind, detail = gate.run(log)
+            kind, detail = gate.run(log, paths)
         except OSError as error:
             kind, detail = RED, f"could not run ({error})"
         out(f"{gate.name}: {LABELS[kind]} — {detail}")
@@ -268,6 +272,15 @@ def run_gates(chosen):
                 out(line)
         kinds.append(kind)
     return kinds
+
+
+def run_host():
+    process = subprocess.Popen([sys.executable, HOST_RUN, "EditMode", "PlayMode"], cwd=TREE)
+    while True:
+        try:
+            return process.wait()
+        except KeyboardInterrupt:
+            out("full_check: interrupt; waiting for host_run to restore the host")
 
 
 def main(argv):
@@ -286,13 +299,13 @@ def main(argv):
         chosen = [gate.trigger(paths) for gate in GATES]
     except (OSError, ElementTree.ParseError) as error:
         return stop(f"{CONFGEN} unreadable ({error})")
-    code = subprocess.run([sys.executable, HOST_RUN, "EditMode", "PlayMode"], cwd=TREE).returncode
+    code = run_host()
     if code != 0:
         out(f"host_run: not green — exit {code}")
         out("result: not green")
         return code
     out("host_run: green — exit 0")
-    code = exit_code(run_gates(chosen))
+    code = exit_code(run_gates(chosen, paths))
     out(f"result: {'green' if code == 0 else 'not green'}")
     return code
 
