@@ -144,7 +144,10 @@ def tests_leftovers(log, paths=()):
     found = leftovers(done.stdout)
     if found:
         return RED, f"left in the tree: {'; '.join(found)}"
-    return GREEN, "no Tests or Tests.meta in git status"
+    modified = [line for line in done.stdout.splitlines() if not line.startswith("??")]
+    if modified:
+        return RED, f"tracked changes not in HEAD, so the run did not test HEAD: {'; '.join(modified)}"
+    return GREEN, "no Tests or Tests.meta, no tracked change in git status"
 
 
 def native_arm64(log, paths=()):
@@ -302,11 +305,11 @@ def main(argv):
     code = run_host()
     if code != 0:
         out(f"host_run: not green — exit {code}")
-        out("result: not green")
+        out("full check: not green")
         return code
     out("host_run: green — exit 0")
     code = exit_code(run_gates(chosen, paths))
-    out(f"result: {'green' if code == 0 else 'not green'}")
+    out(f"full check: {'green' if code == 0 else 'not green'}")
     return code
 
 
