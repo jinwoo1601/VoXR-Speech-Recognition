@@ -1,8 +1,8 @@
 // ============================================================================
-// Purpose:  The rig's --bench verbs: the hook set from a module initializer, verb dispatch, the metric toy checks, the speech-truth check, the fast, paced and conditioned runs, the matched-chunk check, the condition verbs' dispatch, paced under one condition
+// Purpose:  The rig's --bench verbs: the hook set from a module initializer, verb dispatch, the metric toy checks, the speech-truth check, the fast, paced and conditioned runs, the matched-chunk check, the condition verbs' dispatch, paced under one condition, the voice verbs' dispatch
 // Layer:    Planning.AbRig
 // Owns:     Bench (internal static class), Bench.Prelude (sealed class)
-// Depends:  Program, BenchConditions, BenchCurves, BenchMetrics, BenchPaced, BenchReport, Joined, JoinedInput, JoinedRecogniser, JoinedScorer, VoxrSlotDefinition, VoxrCommandDefinition, VoxrWavReader
+// Depends:  Program, BenchConditions, BenchCurves, BenchMetrics, BenchPaced, BenchReport, BenchVoices, Joined, JoinedInput, JoinedRecogniser, JoinedScorer, VoxrSlotDefinition, VoxrCommandDefinition, VoxrWavReader
 // ============================================================================
 using System;
 using System.Collections.Generic;
@@ -16,8 +16,8 @@ namespace AbRig
 {
     static class Bench
     {
-        static int failures;
-        static int checks;
+        internal static int failures;
+        internal static int checks;
         static string reading;
 
         const int TruthFloor = 328;
@@ -115,6 +115,49 @@ namespace AbRig
                         args[21]
                     );
                 }
+                if (verb == "voice-check")
+                {
+                    if (args.Length != 2)
+                        throw new JoinedInput.Stop(2, "usage: --bench voice-check");
+                    return BenchVoices.Check();
+                }
+                if (verb == "voice")
+                {
+                    if (
+                        args.Length != 20
+                        || args[2] != "--dump"
+                        || args[4] != "--manifest"
+                        || args[6] != "--pin"
+                        || args[8] != "--fixtures-root"
+                        || args[10] != "--harness-pin"
+                        || args[12] != "--out"
+                        || args[14] != "--voices"
+                        || args[16] != "--negatives"
+                        || args[18] != "--audio-root"
+                    )
+                        throw new JoinedInput.Stop(
+                            2,
+                            "usage: --bench voice --dump <dump.jsonl> --manifest <manifest.json> --pin <expectations.json> --fixtures-root <dir> --harness-pin <pin.json> --out <dir> --voices all|<id>[,<id>...] --negatives <manifest.json> --audio-root <dir>"
+                        );
+                    return BenchVoices.Voice(
+                        args[3],
+                        args[5],
+                        args[7],
+                        args[9],
+                        args[11],
+                        args[13],
+                        args[15],
+                        args[17],
+                        args[19]
+                    );
+                }
+                if (Array.IndexOf(args, "--voice-dump") >= 0)
+                    throw new JoinedInput.Stop(
+                        2,
+                        verb == "matched-check"
+                            ? "matched-check: --voices with --paced: paced voices are refused (adr-0003)"
+                            : "run: a voice block is not built yet (bench-voices Phase 3)"
+                    );
                 BenchCurves.Inputs curves = null;
                 if (args.Length >= 26 && args[^12] == "--cond-dump")
                 {
@@ -742,7 +785,7 @@ namespace AbRig
         internal static string FrameOffset(long k, long e, long r, long t) =>
             BenchReport.Offset(k * r - t * e, t * r);
 
-        static void Expect(string where, string what, string actual, string expected)
+        internal static void Expect(string where, string what, string actual, string expected)
         {
             checks++;
             bool ok = actual == expected;
@@ -831,7 +874,7 @@ namespace AbRig
         static string Found(List<string> lines) =>
             lines.Count == 0 ? "none" : string.Join(" | ", lines);
 
-        static string Caught(Func<string> f)
+        internal static string Caught(Func<string> f)
         {
             try
             {

@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # =============================================================================
-# Purpose:  Run script for the bench: confgen, the harness's --dump run (on a pin copy for a named configuration), stage and build a ref, --bench run; with --paced, the --paced 16384 pass and --bench matched-check, then the --paced PACE pass before --bench run; with --condition and --seed, --bench condition after the build, the harness on <out>/cond, then --bench run with the conditioned block; --audio-root names the add-on root --bench condition reads; with --paced and one --condition, both paced passes replay <out>/cond with its pin copy, and --bench matched-check and run pair them with the conditioned dump
+# Purpose:  Run script for the bench: confgen, the harness's --dump run (on a pin copy for a named configuration), stage and build a ref, --bench run; with --paced, the --paced 16384 pass and --bench matched-check, then the --paced PACE pass before --bench run; with --condition and --seed, --bench condition after the build, the harness on <out>/cond, then --bench run with the conditioned block; --audio-root names the add-on root --bench condition and --bench voice read; with --paced and one --condition, both paced passes replay <out>/cond with its pin copy, and --bench matched-check and run pair them with the conditioned dump; with --voices, --bench voice after the build, the harness on <out>/voice when voice/pin.json exists, then the path of voice/voices.json in place of a report
 # Layer:    Planning.AbRig
 # Owns:     (script, no public types)
-# Depends:  stage.sh, Bench, BenchConditions, vosk-bridge-harness, confgen, py
+# Depends:  stage.sh, Bench, BenchConditions, BenchVoices, vosk-bridge-harness, confgen, py
 # =============================================================================
 set -euo pipefail
 
@@ -14,7 +14,7 @@ die() {
   exit 2
 }
 
-REF="" BUFFER="" WINDOW="" PIN="" OUT="" PROFILE="" MODE="" GAIN="" PACED="" CONDITION="" SEED="" AUDIO_ROOT=""
+REF="" BUFFER="" WINDOW="" PIN="" OUT="" PROFILE="" MODE="" GAIN="" PACED="" CONDITION="" SEED="" AUDIO_ROOT="" VOICES=""
 
 take() {
   [ -z "${!1}" ] || die "$2 given twice"
@@ -27,7 +27,7 @@ while [ $# -gt 0 ]; do
   case "$opt" in
     --paced)
       [ -z "$PACED" ] || die "--paced given twice"; PACED=1; shift; continue ;;
-    --ref | --buffer | --window | --pin | --out | --profile | --mode | --gain | --condition | --seed | --audio-root)
+    --ref | --buffer | --window | --pin | --out | --profile | --mode | --gain | --condition | --seed | --audio-root | --voices)
       [ $# -ge 2 ] || die "$opt needs a value" ;;
     *) die "unknown argument: $opt" ;;
   esac
@@ -43,6 +43,7 @@ while [ $# -gt 0 ]; do
     --condition) take CONDITION "$opt" "$2" ;;
     --seed) take SEED "$opt" "$2" ;;
     --audio-root) take AUDIO_ROOT "$opt" "$2" ;;
+    --voices) take VOICES "$opt" "$2" ;;
   esac
   shift 2
 done
@@ -64,8 +65,10 @@ GAIN_RE='^(0|-[0-9]*[1-9][0-9]*(\.[0-9]+)?|-[0-9]+\.[0-9]*[1-9][0-9]*)$'
   die "--gain must be 0 or a negative decimal in dBFS, as -18 or -12.5: $GAIN"
 [ -z "$SEED" ] || [ -n "$CONDITION" ] || die "--seed needs --condition"
 [ -z "$CONDITION" ] || [ -n "$SEED" ] || die "--condition needs --seed"
-[ -z "$AUDIO_ROOT" ] || [ -n "$CONDITION" ] || die "--audio-root needs --condition"
+[ -z "$AUDIO_ROOT" ] || [ -n "$CONDITION$VOICES" ] || die "--audio-root needs --voices or --condition"
 [ -z "$PACED" ] || [ "$CONDITION" != grid ] || die "--condition grid with --paced: pacing the grid is refused (adr-0003); name one condition"
+[ -z "$VOICES" ] || [ -z "$PACED" ] || die "--voices with --paced: paced voices are refused (adr-0003)"
+[ -z "$VOICES" ] || [ -z "$CONDITION" ] || die "--voices with --condition is not built yet (bench-voices Phase 4)"
 
 REF="${REF:-WORKTREE}"
 PIN="${PIN:-NativeBridge~/harness/expectations.json}"
@@ -77,6 +80,8 @@ AUDIO_ROOT="${AUDIO_ROOT:-${XDG_CACHE_HOME:-$HOME/.cache}/voxr-bench}"
   die "--out must lie under .scratch/ for a named configuration (the harness's pin copy is written there): $OUT"
 [ -z "$CONDITION" ] || { [[ $OUT == .scratch/?* ]] && [[ $OUT != *..* ]]; } ||
   die "--out must lie under .scratch/ for a conditioned run (the conditioned audio is written there): $OUT"
+[ -z "$VOICES" ] || { [[ $OUT == .scratch/?* ]] && [[ $OUT != *..* ]]; } ||
+  die "--out must lie under .scratch/ for a voiced run (the voiced audio is written there): $OUT"
 HARNESS="NativeBridge~/build-windows/bin/vosk-bridge-harness.exe"
 CONFGEN="NativeBridge~/build-confgen/bin/confgen/debug/confgen.dll"
 MODEL="NativeBridge~/vendor/vosk-model-small-en-us-0.15"
@@ -91,7 +96,7 @@ PACE=960
 for f in "$PIN" "$MANIFEST"; do
   [ -f "$f" ] || die "not a file: $f"
 done
-[ -z "$CONDITION" ] || [ -f "$NEGATIVES" ] || die "not a file: $NEGATIVES"
+[ -z "$CONDITION$VOICES" ] || [ -f "$NEGATIVES" ] || die "not a file: $NEGATIVES"
 [ -d "$FIXTURES" ] || die "not a directory: $FIXTURES"
 [ -z "$NAMED" ] || command -v py >/dev/null 2>&1 ||
   die "no py on PATH: a named configuration writes the harness's pin copy with py"
@@ -99,12 +104,12 @@ done
   die "no py on PATH: --paced names a failing case with py"
 
 mkdir -p "$OUT"
-for d in "$OUT/model" "$OUT/stage" "$OUT/cond"; do
+for d in "$OUT/model" "$OUT/stage" "$OUT/cond" "$OUT/voice"; do
   if [ -e "$d" ]; then find "$d" -delete; fi
 done
 find "$OUT" -maxdepth 1 \( -name dump.jsonl -o -name harness.json -o -name harness.err -o -name report.md -o -name harness-pin.json \
   -o -name matched.jsonl -o -name matched.json -o -name matched.err -o -name paced.jsonl -o -name paced.json -o -name paced.err \
-  -o -name cond.jsonl -o -name cond.json -o -name cond.err \) -delete
+  -o -name cond.jsonl -o -name cond.json -o -name cond.err -o -name voice.jsonl -o -name voice.json -o -name voice.err \) -delete
 
 abspath() {
   if command -v cygpath >/dev/null 2>&1; then
@@ -180,6 +185,24 @@ if [ -n "$CONDITION" ]; then
     die "harness on cond/ exit $rc: no report"
   fi
   COND_EXIT="$rc"
+fi
+
+if [ -n "$VOICES" ]; then
+  (cd "$OUT/stage" && dotnet run --no-build -- --bench voice --dump "$OUT_W/dump.jsonl" \
+    --manifest "$MANIFEST_W" --pin "$PIN_W" --fixtures-root "$ROOT_W" --harness-pin "$HPIN_W" \
+    --out "$OUT_W" --voices "$VOICES" --negatives "$NEGATIVES_W" --audio-root "$AUDIO_W") || exit $?
+  if [ -f "$OUT/voice/pin.json" ]; then
+    rc=0
+    (cd "NativeBridge~" && ./build-windows/bin/vosk-bridge-harness.exe --model "$OUT_W/model" \
+      --fixtures "$OUT_W/voice" --manifest "$OUT_W/voice/pin.json" \
+      --dump "$OUT_W/voice.jsonl") >"$OUT/voice.json" 2>"$OUT/voice.err" || rc=$?
+    if [ "$rc" -ne 0 ] && [ "$rc" -ne 1 ]; then
+      cat "$OUT/voice.err" >&2
+      die "harness on voice/ exit $rc: no report"
+    fi
+  fi
+  echo "$OUT_W/voice/voices.json"
+  exit 0
 fi
 
 if [ -n "$PACED" ]; then
