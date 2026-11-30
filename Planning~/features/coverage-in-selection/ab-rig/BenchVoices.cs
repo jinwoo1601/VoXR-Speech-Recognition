@@ -61,7 +61,6 @@ namespace AbRig
             internal Dictionary<string, (string Source, string Voice, string Condition)> Clips;
             internal List<BenchConditions.Step> Steps = new List<BenchConditions.Step>();
             internal long EndCases;
-            internal long EndPassed;
         }
 
         internal sealed class Part
@@ -733,7 +732,6 @@ namespace AbRig
                 x.Manifest = crossed.Manifest;
                 x.Steps = crossed.Steps;
                 x.EndCases = crossed.EndCases;
-                x.EndPassed = crossed.EndPassed;
                 var differ = new List<string>();
                 foreach (KeyValuePair<string, (string Source, string Condition)> k in crossed.Clips)
                     if (x.Clips.TryGetValue(k.Key, out var clip) && clip.Condition != k.Value.Condition)
@@ -780,7 +778,6 @@ namespace AbRig
                 x.Dump = dump;
                 x.Manifest = manifest;
                 x.EndCases = end.GetProperty("cases").GetInt64();
-                x.EndPassed = end.GetProperty("passed").GetInt64();
             }
 
             var names = new HashSet<string>(StringComparer.Ordinal);
@@ -1102,8 +1099,7 @@ namespace AbRig
                         + Int(x.Exit.Value)
                         + "; dump end: cases "
                         + Int(x.EndCases)
-                        + ", passed "
-                        + Int(x.EndPassed)
+                        + ", unpinned: voiced clips carry no expected finals, so no pass count"
             );
             section.Lines.Add(
                 "Voices label: TTS-only (Kokoro-82M), provisional, per voice: each voice's figures stand alone, never pooled across voices, and never rank decoders"
@@ -1390,13 +1386,13 @@ namespace AbRig
                 voice30.Clean.Positives.Add(Toy("p2__af_heart.wav", "clean", "cease_fire", "missed", 0, "cease fire", "cease@0.5", Rate));
                 voice30.Clean.Negatives.Add(Toy("n1__af_heart.wav", BenchConditions.OutOfSet, "", "correct-no-fire", 0, "stand by", "", 2 * Rate));
                 voice30.Clean.Negatives.Add(Toy("n2__af_heart.wav", BenchConditions.NearMiss, "", "false-fire", 2, "hold fire", "", Rate));
-                var x30 = new Inputs { Status = "voices: 1/2 named voices present, 4 clips written to voice/", Exit = 1, EndCases = 4, EndPassed = 0, Clips = new Dictionary<string, (string Source, string Voice, string Condition)>(StringComparer.Ordinal) };
+                var x30 = new Inputs { Status = "voices: 1/2 named voices present, 4 clips written to voice/", Exit = 1, EndCases = 4, Clips = new Dictionary<string, (string Source, string Voice, string Condition)>(StringComparer.Ordinal) };
                 x30.Present.Add(("af_heart", voice30.Record));
                 x30.Missing.Add(("af_bella", "no directory"));
                 foreach (string name in new[] { "p1", "p2", "n1", "n2" })
                     x30.Clips.Add(name + "__af_heart.wav", (name + ".wav", "af_heart", "clean"));
                 BenchReport.Voiced section30 = Section(x30, new List<Result> { voice30 });
-                Bench.Expect("30", "Section: one voice present, one missing, the header lines", string.Join(" | ", section30.Lines), "voices: 1/2 named voices present, 4 clips written to voice/ | Voice af_heart: licence Apache-2.0 (toy); engine kokoro; kokoro 0.9.4, misaki 0.9.4; model sha256 aaaaaaaaaaaa, voice pack sha256 bbbbbbbbbbbb; render 0123456789ab; 4 clips | Missing voices: af_bella (no directory) | Voiced clips: 4 scored, per voice 4 clean clips | Voiced harness exit: 1; dump end: cases 4, passed 0 | Voices label: TTS-only (Kokoro-82M), provisional, per voice: each voice's figures stand alone, never pooled across voices, and never rank decoders");
+                Bench.Expect("30", "Section: one voice present, one missing, the header lines", string.Join(" | ", section30.Lines), "voices: 1/2 named voices present, 4 clips written to voice/ | Voice af_heart: licence Apache-2.0 (toy); engine kokoro; kokoro 0.9.4, misaki 0.9.4; model sha256 aaaaaaaaaaaa, voice pack sha256 bbbbbbbbbbbb; render 0123456789ab; 4 clips | Missing voices: af_bella (no directory) | Voiced clips: 4 scored, per voice 4 clean clips | Voiced harness exit: 1; dump end: cases 4, unpinned: voiced clips carry no expected finals, so no pass count | Voices label: TTS-only (Kokoro-82M), provisional, per voice: each voice's figures stand alone, never pooled across voices, and never rank decoders");
                 var tables30 = section30.Voices[0].Tables;
                 Bench.Expect("31", "Section: the tables, a row per clip", string.Join(" | ", tables30.ConvertAll(t => t.Title + " " + t.Rows.Count)), "af_heart — latency 4 | af_heart — accuracy 4 | af_heart — totals over its positives 13 | af_heart — negative set 3");
                 var totals30 = tables30[2].Rows;
