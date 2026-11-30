@@ -99,6 +99,17 @@ def clip(case, path, spans):
     return entry
 
 
+def gated(case, x):
+    if "noiseFloorDbfs" in case:
+        return x
+    above = np.flatnonzero(np.abs(np.round(np.clip(x, -1.0, 1.0) * 32767.0)) >= generate.TRUTH_FLOOR)
+    if len(above) == 0:
+        return x
+    x = np.array(x, copy=True)
+    x[above[-1] + 1:] = 0
+    return x
+
+
 def render(vid, cases, speak, root, head):
     voices = root / "voices"
     partial = voices / f".{vid}.partial"
@@ -108,7 +119,7 @@ def render(vid, cases, speak, root, head):
         clips = []
         for case in cases:
             name = stem(case) + ".wav"
-            generate.write_wav(partial / name, generate.build_case(case, speak))
+            generate.write_wav(partial / name, gated(case, generate.build_case(case, speak)))
             try:
                 spans = generate.speech_truth(dict(case, file=name), partial)
             except generate.TruthStop as refusal:
@@ -227,6 +238,11 @@ def self_check(live):
          lambda: (len(positives), len(negatives),
                   len({stem(c) for c in positives + negatives})),
          (15, 16, 31)),
+        ("gate after the last sample at the floor",
+         lambda: gated({}, np.array([0, 0.5, 0.009, 0.01, 0.009, 0.005])).tolist(),
+         [0, 0.5, 0.009, 0.01, 0, 0]),
+        ("gate leaves a noise-floor case",
+         lambda: gated({"noiseFloorDbfs": -60}, np.array([0.5, 0.009])).tolist(), [0.5, 0.009]),
         ("voices all", lambda: pick("all"), IDS),
         ("voices order", lambda: pick("bf_emma,af_heart"), ["af_heart", "bf_emma"]),
         ("voices repeat", lambda: refusal_text("af_heart,af_heart"),
