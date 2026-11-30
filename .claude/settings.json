@@ -113,6 +113,11 @@
       "Bash(git push *--follow-tags*)",
       "Bash(git push * tag *)",
       "Bash(git push *refs/tags/*)",
+      "Bash(git -C * push)",
+      "Bash(git -C * push origin)",
+      "Bash(git -C * push origin *)",
+      "Bash(git -C * push -u origin *)",
+      "Bash(git -C * push --set-upstream origin *)",
       "Bash(git fetch *--upload-pack*)",
       "Bash(python3 \"D:/Workspace/harness/plugins/harness/scripts/land.py\":*)",
       "Bash(python3 \"D:/Workspace/harness/plugins/harness/scripts/write.py\":*)",
@@ -120,36 +125,6 @@
       "Bash(python3 \"D:/Workspace/harness/plugins/harness/scripts/state.py\":*)",
       "Bash(python3 \"D:/Workspace/harness/plugins/harness/scripts/kernel.py\":*)",
       "Bash(python3 \"D:/Workspace/harness/plugins/harness-unity/scripts/meta_check.py\":*)"
-    ],
-    "ask": [
-      "Bash(git push --force*)",
-      "Bash(git push * --force*)",
-      "Bash(git push -f*)",
-      "Bash(git push * -f*)",
-      "Bash(git push * +*)",
-      "Bash(git reset --hard*)",
-      "Bash(git reset * --hard*)",
-      "Bash(git clean:*)",
-      "Bash(git push * main)",
-      "Bash(git push * main *)",
-      "Bash(git push *:main)",
-      "Bash(git push *:main *)",
-      "Bash(git push */main)",
-      "Bash(git push */main *)",
-      "Bash(git push * master)",
-      "Bash(git push * master *)",
-      "Bash(git push *:master)",
-      "Bash(git push *:master *)",
-      "Bash(git push */master)",
-      "Bash(git push */master *)",
-      "Bash(git push *--all*)",
-      "Bash(git push *--mirror*)",
-      "Bash(git push *--delete*)",
-      "Bash(git push -d *)",
-      "Bash(git push * -d *)",
-      "Bash(git push * -d)",
-      "Bash(git push * :**)",
-      "Bash(git push *--prune*)"
     ],
     "deny": [
       "EnterWorktree",
@@ -172,9 +147,38 @@
       "Bash(git commit * --no-verify*)",
       "Bash(git push --no-verify*)",
       "Bash(git push * --no-verify*)",
+      "Bash(git -C * push *--no-verify*)",
       "Read(./.git/config)",
       "Read(**/.git/config)",
       "Bash(git commit -n*)"
+    ],
+    "ask": [
+      "Bash(git push --force*)",
+      "Bash(git push * --force*)",
+      "Bash(git push -f*)",
+      "Bash(git push * -f*)",
+      "Bash(git push * +*)",
+      "Bash(git reset --hard*)",
+      "Bash(git reset * --hard*)",
+      "Bash(git clean:*)",
+      "Bash(git push *--all*)",
+      "Bash(git push *--mirror*)",
+      "Bash(git push *--delete*)",
+      "Bash(git push -d *)",
+      "Bash(git push * -d *)",
+      "Bash(git push * -d)",
+      "Bash(git push * :**)",
+      "Bash(git push *--prune*)",
+      "Bash(git -C * push *--force*)",
+      "Bash(git -C * push * -f*)",
+      "Bash(git -C * push * +*)",
+      "Bash(git -C * push *--all*)",
+      "Bash(git -C * push *--mirror*)",
+      "Bash(git -C * push *--delete*)",
+      "Bash(git -C * push * -d *)",
+      "Bash(git -C * push * -d)",
+      "Bash(git -C * push * :**)",
+      "Bash(git -C * push *--prune*)"
     ],
     "additionalDirectories": [
       "D:/Workspace/VoXR-Speech-Recognition",
@@ -182,19 +186,15 @@
     ]
   },
   "hooks": {},
+  "worktree": {
+    "baseRef": "head"
+  },
   "enabledPlugins": {
     "unity@claude-plugins-official": true,
     "harness@harness-base": true,
     "harness-unity@harness-base": true,
     "pstack@cursor-plugins": true
   },
-  "worktree": {
-    "baseRef": "head"
-  },
-  "claudeMdExcludes": [
-    "**/Workspace/.claude/rules/CONSTITUTION.md",
-    "**/Workspace/CLAUDE.md"
-  ],
   "extraKnownMarketplaces": {
     "harness-base": {
       "source": {
@@ -209,5 +209,9 @@
         "ref": "4dd1d05818d19792e7cd6e818f1667f95f7e1dbe"
       }
     }
-  }
+  },
+  "claudeMdExcludes": [
+    "**/Workspace/.claude/rules/CONSTITUTION.md",
+    "**/Workspace/CLAUDE.md"
+  ]
 }
