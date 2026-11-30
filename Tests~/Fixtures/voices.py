@@ -28,6 +28,9 @@ IDS = ["af_heart", "af_bella", "af_nicole", "af_sarah", "bf_emma", "bf_isabella"
 PIPER_VOICE = "en_US-lessac-medium"
 KOKORO_SOURCE = "huggingface.co/hexgrad/Kokoro-82M (packs by inference)"
 KOKORO_RATE = 24000
+SPEEDS = (9, 11)
+FRAME_TOLERANCE = 960
+ATTEMPTS = 5
 
 
 def unspoken(tokens):
@@ -111,6 +114,36 @@ def gated(case, x):
     return x
 
 
+def scaled(x, num, den=10):
+    return (2 * den * x + num) // (2 * num)
+
+
+def resampled(src, num, ks, den=10):
+    # BenchConditions.Resample at the output samples ks, so the render sees what the speed stage will.
+    c = min(1.0, den / num)
+    w = 32 / c
+    x = ks * num / den
+    j = np.ceil(x - w).astype(np.int64)[:, None] + np.arange(int(2 * w) + 2)[None, :]
+    ok = (j >= 0) & (j <= len(src) - 1) & (j <= np.floor(x + w)[:, None])
+    t = x[:, None] - j
+    cw = np.cos(np.pi * t / w)
+    taps = c * np.sinc(c * t) * (0.42 + 0.5 * cw + 0.08 * (2 * cw * cw - 1))
+    return np.where(ok, src[np.clip(j, 0, len(src) - 1)] * taps, 0.0).sum(axis=1)
+
+
+def unstable(pcm, end):
+    src = np.asarray(pcm, dtype=np.float64) / 32768.0
+    bad = []
+    for f in SPEEDS:
+        e = scaled(end, f)
+        ks = np.arange(max(0, e - 4000), scaled(len(src), f) - scaled(generate.TARGET_RATE, f))
+        above = np.flatnonzero(np.abs(np.trunc(resampled(src, f, ks) * 32768)) >= generate.TRUTH_FLOOR)
+        diff = None if len(above) == 0 else e - int(ks[above[-1]]) - 1
+        if diff is None or abs(diff) > FRAME_TOLERANCE:
+            bad.append((f / 10, diff))
+    return bad
+
+
 def render(vid, cases, speak, root, head):
     voices = root / "voices"
     partial = voices / f".{vid}.partial"
@@ -120,11 +153,20 @@ def render(vid, cases, speak, root, head):
         clips = []
         for case in cases:
             name = stem(case) + ".wav"
-            generate.write_wav(partial / name, gated(case, generate.build_case(case, speak)))
-            try:
-                spans = generate.speech_truth(dict(case, file=name), partial)
-            except generate.TruthStop as refusal:
-                sys.exit(f"voices: {vid}: {name}: {refusal}")
+            for attempt in range(1, ATTEMPTS + 1):
+                generate.write_wav(partial / name, gated(case, generate.build_case(case, speak)))
+                try:
+                    spans = generate.speech_truth(dict(case, file=name), partial)
+                except generate.TruthStop as refusal:
+                    sys.exit(f"voices: {vid}: {name}: {refusal}")
+                bad = unstable(generate.read_pcm(partial / name), spans[-1][1])
+                if not bad:
+                    break
+                print(f"voices: {vid}: {name}: speed-stage truth unstable at "
+                      + ", ".join(f"{v} (diff {d})" for v, d in bad)
+                      + f"; synthesis {attempt}/{ATTEMPTS}", file=sys.stderr)
+            else:
+                sys.exit(f"voices: {vid}: {name}: speed-stage truth unstable in {ATTEMPTS} syntheses")
             clips.append(clip(case, partial / name, spans))
         text = json.dumps(dict(head, clips=clips), indent=2, ensure_ascii=False) + "\n"
         (partial / "voice.json").write_bytes(text.encode("utf-8"))
@@ -208,6 +250,14 @@ def toy_truth(case):
         return generate.speech_truth(case, Path(d))
 
 
+def toy_pcm(tail):
+    L = int(generate.LEAD_SILENCE_S * generate.TARGET_RATE)
+    x = np.zeros(L + 4800 + 3000 + generate.TARGET_RATE)
+    x[L:L + 4800] = 0.5
+    x[L + 4800:L + 7800] = tail * (-1.0) ** np.arange(3000)
+    return np.round(x * 32767.0).astype(np.int64)
+
+
 def refusal_text(spec):
     try:
         return pick(spec)
@@ -244,6 +294,9 @@ def self_check(live):
         ("gate after the last sample at the floor",
          lambda: gated({}, np.array([0, 0.5, 0.009, 0.01, 0.009, 0.005])).tolist(),
          [0, 0.5, 0.009, 0.01, 0, 0]),
+        ("speed stage keeps a sharp end", lambda: unstable(toy_pcm(0.0), L + 4800), []),
+        ("speed stage loses a Nyquist tail at 1.1",
+         lambda: [v for v, d in unstable(toy_pcm(0.0105), L + 4800 + 3000)], [1.1]),
         ("gate leaves a noise-floor case",
          lambda: gated({"noiseFloorDbfs": -60}, np.array([0.5, 0.009])).tolist(), [0.5, 0.009]),
         ("voices all", lambda: pick("all"), IDS),
