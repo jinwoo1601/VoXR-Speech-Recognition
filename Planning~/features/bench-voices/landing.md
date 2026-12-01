@@ -7,7 +7,7 @@
 - `bench.sh --voices all|<ids>` runs the voiced harness pass, then `--bench run` with a voice block. With `--condition grid --seed n` each voiced clip also crosses the grid.
 - `BenchVoices.cs` holds the voice block's typed input and one `Result` per voice, with positives and negatives apart. The header gains per-voice provenance lines and a TTS-only, provisional label. Each voice gets latency, accuracy, totals, negatives and, when crossed, speed curves.
 - `BenchConditions.cs` extracts `cond/`'s writer so the crossing reuses it. `cond/` output is byte-equal to before.
-- `voices.sh` and `voices.py` follow the human's ruling (a). They drop Kokoro's GPL espeak fallback, silence each clip after its speech, and re-synthesize a clip whose speed-stage truth is unstable.
+- `voices.sh` and `voices.py` follow the human's ruling (a). They drop Kokoro's GPL espeak fallback, silence each clip after its speech, and re-synthesize a clip whose speed-stage truth is unstable. At the maintainer's listening ruling, five voices render slower as their baseline: af_bella, af_heart, af_sarah and am_fenrir at Kokoro speed 0.8, and am_puck at 0.85. Each record and header line names its speed.
 
 **Scope.** Rig and render tooling only. `NativeBridge~/`, `Runtime/`, the committed fixtures and the pins are untouched. Nothing Kokoro is committed. The cache lives in `~/.cache/voxr-bench`.
 
@@ -28,8 +28,10 @@
 **Look-list.**
 - One voiced report, `.scratch/bv/voiced/report.md`.
 - One crossed report, `.scratch/bv/cross1/report.md`.
+- The tempo samples the maintainer compared, `.scratch/bv/tempo/`.
 
 ## Follow-ups
+- A rushed-speech stress set, from the maintainer's words at A16: "keep 1.0 samples for comparison testing … to test how well can voxr recognize an accurate, but rushed order, to what degree." The five slowed voices would also run at speed 1.0, each variant reported as its own voice and never pooled with its baseline. This needs its own requirements, since it changes A1, A5 and A7's counts and naming.
 - Crossed-run status line: in a crossed run, `voices: … clips written to voice/` counts only clean copies. The next line and the header give the full count.
 - Stand-in voices: in stand-in runs, the voices label reads `TTS-only (Kokoro-82M)`. The per-voice line does say `stand-in, not a Kokoro voice`.
 - Stale `voice/` folder: a hand-run `--bench run` naming a condition, over a stale `voice/` that has no `conditions.json`, stops with a raw FileNotFoundException where a named exit 2 belongs. This cannot happen through `bench.sh`.

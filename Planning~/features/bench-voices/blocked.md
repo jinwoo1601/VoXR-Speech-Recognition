@@ -4,7 +4,7 @@
 
 Every criterion but A16 is proven on the tree at the trail's last row, against the real 12-voice Kokoro cache. The trail rows from 12:07Z on hold the commands and outputs, and landing.md summarises them. The independent review gave VERDICT ACCEPT and A6 PASS.
 
-**A16, held: the maintainer listens to one clip per Kokoro voice and approves the 12 as usable English speech.** Play `C:\Users\excal\.cache\voxr-bench\voices\<id>\launch_one_missiles_target_hotel_one.wav` for each of af_heart, af_bella, af_nicole, af_sarah, bf_emma, bf_isabella, am_michael, am_fenrir, am_puck, bm_george, bm_fable and bm_lewis. The cache was rendered at 2026-11-30T13:19Z. Clips from before then are gone. Give a verdict per voice. On approval of all 12, the build records it as a `ruling` row, opens the PR and reports FINISHED. A voice refused goes back to the human: drop it from the list (a requirements change) or re-render.
+**A16, held: the maintainer listens to one clip per Kokoro voice and approves the 12 as usable English speech.** Play `C:\Users\excal\.cache\voxr-bench\voices\<id>\launch_one_missiles_target_hotel_one.wav` for each of af_heart, af_bella, af_nicole, af_sarah, bf_emma, bf_isabella, am_michael, am_fenrir, am_puck, bm_george, bm_fable and bm_lewis. The cache was re-rendered at 2026-12-01T13:52Z with the ruled per-voice speeds (af_bella, af_heart, af_sarah and am_fenrir at 0.8; am_puck at 0.85; the rest at 1.0). Clips from before then are gone. Give a verdict per voice. On approval of all 12, the build records it as a `ruling` row, opens the PR and reports FINISHED. A voice refused goes back to the human: drop it from the list (a requirements change) or re-render.
 
 ---
 
