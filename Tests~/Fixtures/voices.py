@@ -28,6 +28,7 @@ IDS = ["af_heart", "af_bella", "af_nicole", "af_sarah", "bf_emma", "bf_isabella"
 PIPER_VOICE = "en_US-lessac-medium"
 KOKORO_SOURCE = "huggingface.co/hexgrad/Kokoro-82M (packs by inference)"
 KOKORO_RATE = 24000
+TEMPO = {"af_bella": 0.8, "af_heart": 0.8, "af_sarah": 0.8, "am_fenrir": 0.8, "am_puck": 0.85}
 SPEEDS = (9, 11)
 FRAME_TOLERANCE = 960
 ATTEMPTS = 5
@@ -184,7 +185,7 @@ def render(vid, cases, speak, root, head):
 
 def kokoro_speaker(vid, pipeline, pack):
     def speak(text):
-        results = list(pipeline(text, voice=str(pack)))
+        results = list(pipeline(text, voice=str(pack), speed=TEMPO.get(vid, 1.0)))
         if len(results) != 1:
             sys.exit(f'voices: {vid}: "{text}": split into {len(results)} chunks')
         return soxr.resample(results[0].audio.numpy(), KOKORO_RATE, generate.TARGET_RATE)
@@ -225,7 +226,8 @@ def render_kokoro(ids, cases, root, model_dir):
             "modelSha256": sha256(weights)}
     for vid in ids:
         render(vid, cases, kokoro_speaker(vid, pipelines[lang(vid)], packs[vid]), root,
-               {"id": vid, **head, "voicePackSha256": sha256(packs[vid])})
+               {"id": vid, **head, "kokoroSpeed": str(TEMPO.get(vid, 1.0)),
+                "voicePackSha256": sha256(packs[vid])})
 
 
 def render_piper(ids, cases, root, piper_bin, data_dir):
@@ -234,7 +236,7 @@ def render_piper(ids, cases, root, piper_bin, data_dir):
         if not path.is_file():
             stop(f"voices: missing file: {path}")
     head = {"licence": "stand-in, not a Kokoro voice", "licenceSource": f"{PIPER_VOICE} (Piper)",
-            "engine": "stand-in", "kokoroVersion": None, "misakiVersion": None,
+            "engine": "stand-in", "kokoroVersion": None, "misakiVersion": None, "kokoroSpeed": None,
             "modelSha256": sha256(model), "voicePackSha256": None}
     with tempfile.TemporaryDirectory() as d:
         tmp_path = Path(d) / "voxr_tts_tmp.wav"
@@ -299,6 +301,8 @@ def self_check(live):
          lambda: [v for v, d in unstable(toy_pcm(0.0105), L + 4800 + 3000)], [1.1]),
         ("gate leaves a noise-floor case",
          lambda: gated({"noiseFloorDbfs": -60}, np.array([0.5, 0.009])).tolist(), [0.5, 0.009]),
+        ("tempo as ruled", lambda: [str(TEMPO.get(v, 1.0)) for v in IDS],
+         ["0.8", "0.8", "1.0", "0.8", "1.0", "1.0", "1.0", "0.8", "0.85", "1.0", "1.0", "1.0"]),
         ("voices all", lambda: pick("all"), IDS),
         ("voices order", lambda: pick("bf_emma,af_heart"), ["af_heart", "bf_emma"]),
         ("voices repeat", lambda: refusal_text("af_heart,af_heart"),

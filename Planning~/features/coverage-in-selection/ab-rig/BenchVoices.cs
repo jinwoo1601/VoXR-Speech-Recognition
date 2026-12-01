@@ -102,10 +102,11 @@ namespace AbRig
             "engine",
             "kokoroVersion",
             "misakiVersion",
+            "kokoroSpeed",
             "modelSha256",
             "voicePackSha256",
         };
-        static readonly string[] NullableKeys = { "kokoroVersion", "misakiVersion", "voicePackSha256" };
+        static readonly string[] NullableKeys = { "kokoroVersion", "misakiVersion", "kokoroSpeed", "voicePackSha256" };
         static readonly string[] TextKeys = { "phrase", "segments", "gapSeconds", "peak" };
         const string Baseline = "voices: baseline only — Kokoro not provisioned";
         const double PeakMin = 0.04;
@@ -885,6 +886,8 @@ namespace AbRig
             + Text(record, "kokoroVersion")
             + ", misaki "
             + Text(record, "misakiVersion")
+            + ", speed "
+            + Text(record, "kokoroSpeed")
             + "; model sha256 "
             + Head12(Text(record, "modelSha256"))
             + ", voice pack sha256 "
@@ -1203,7 +1206,7 @@ namespace AbRig
                 string Clip(string file, string phrase, string peak, long end, string digest) =>
                     "{\"file\":\"" + file + "\",\"phrase\":\"" + phrase + "\",\"peak\":" + peak + ",\"speech\":[{\"start\":14400,\"end\":" + end + "}],\"realizedPeak\":0.199988,\"sha256\":\"" + digest + "\"}";
                 string Record(string id, string head, string clips) =>
-                    "{\"id\":\"" + id + "\",\"licence\":\"toy\",\"licenceSource\":\"toy\"," + head + "\"kokoroVersion\":null,\"misakiVersion\":null,\"modelSha256\":\"toy\",\"voicePackSha256\":null,\"clips\":[" + clips + "]}";
+                    "{\"id\":\"" + id + "\",\"licence\":\"toy\",\"licenceSource\":\"toy\"," + head + "\"kokoroVersion\":null,\"misakiVersion\":null,\"kokoroSpeed\":null,\"modelSha256\":\"toy\",\"voicePackSha256\":null,\"clips\":[" + clips + "]}";
                 string negative = Clip("audio/negatives/n.wav", "toy n", "0.2", 19200, sha);
                 string Valid(string id, string tDigest) => Record(id, engine, Clip("audio/tts/t.wav", "toy", "0.2", 19200, tDigest) + "," + negative);
                 string Cache(string name, string id, string record, byte[] t)
@@ -1329,7 +1332,7 @@ namespace AbRig
                     got25 = v.GetProperty("status").GetString() + " | " + string.Join(" ", named) + " | " + v.GetProperty("present")[0].GetString() + " | " + missing.GetProperty("id").GetString() + ": " + missing.GetProperty("reason").GetString() + " | " + Names(voice) + " | " + voice.GetProperty("renderId").GetString() + " " + voice.GetProperty("clips").GetInt32() + " | " + clip.GetProperty("file").GetString() + " " + clip.GetProperty("source").GetString() + " " + clip.GetProperty("voice").GetString() + " " + clip.GetProperty("condition").GetString();
                 }
                 string render = Hex(SHA256.HashData(Encoding.UTF8.GetBytes(sha + "\n" + sha)))[..12];
-                Bench.Expect("25", "Deliver: voices.json, one named voice missing", got25, "voices: 1/2 named voices present, 2 clips written to voice/ | af_heart af_bella | af_heart | af_bella: no directory | id licence licenceSource engine kokoroVersion misakiVersion modelSha256 voicePackSha256 renderId clips | " + render + " 2 | t__af_heart.wav t.wav af_heart clean");
+                Bench.Expect("25", "Deliver: voices.json, one named voice missing", got25, "voices: 1/2 named voices present, 2 clips written to voice/ | af_heart af_bella | af_heart | af_bella: no directory | id licence licenceSource engine kokoroVersion misakiVersion kokoroSpeed modelSha256 voicePackSha256 renderId clips | " + render + " 2 | t__af_heart.wav t.wav af_heart clean");
 
                 string dt = Cache("dt", "af_heart", Record("af_heart", engine, Clip("audio/tts/t.wav", "toy", "0.2", 19200 + 2000, sha) + "," + negative), wav);
                 string o26 = dir + "/o26";
@@ -1337,7 +1340,7 @@ namespace AbRig
 
                 string a64 = new string('a', 64);
                 string b64 = new string('b', 64);
-                string record27 = "{\"id\":\"af_heart\",\"licence\":\"Apache-2.0\",\"licenceSource\":\"toy\",\"engine\":\"kokoro\",\"kokoroVersion\":\"0.9.4\",\"misakiVersion\":\"0.9.4\",\"modelSha256\":\"" + a64 + "\",\"voicePackSha256\":\"" + b64 + "\",\"renderId\":\"0123456789ab\",\"clips\":4}";
+                string record27 = "{\"id\":\"af_heart\",\"licence\":\"Apache-2.0\",\"licenceSource\":\"toy\",\"engine\":\"kokoro\",\"kokoroVersion\":\"0.9.4\",\"misakiVersion\":\"0.9.4\",\"kokoroSpeed\":\"0.8\",\"modelSha256\":\"" + a64 + "\",\"voicePackSha256\":\"" + b64 + "\",\"renderId\":\"0123456789ab\",\"clips\":4}";
                 Inputs Sidecar(string name, string named, string voices, string missing, int? exit, params string[] run)
                 {
                     string path = dir + "/" + name + ".json";
@@ -1392,7 +1395,7 @@ namespace AbRig
                 foreach (string name in new[] { "p1", "p2", "n1", "n2" })
                     x30.Clips.Add(name + "__af_heart.wav", (name + ".wav", "af_heart", "clean"));
                 BenchReport.Voiced section30 = Section(x30, new List<Result> { voice30 });
-                Bench.Expect("30", "Section: one voice present, one missing, the header lines", string.Join(" | ", section30.Lines), "voices: 1/2 named voices present, 4 clips written to voice/ | Voice af_heart: licence Apache-2.0 (toy); engine kokoro; kokoro 0.9.4, misaki 0.9.4; model sha256 aaaaaaaaaaaa, voice pack sha256 bbbbbbbbbbbb; render 0123456789ab; 4 clips | Missing voices: af_bella (no directory) | Voiced clips: 4 scored, per voice 4 clean clips | Voiced harness exit: 1; dump end: cases 4, unpinned: voiced clips carry no expected finals, so no pass count | Voices label: TTS-only (Kokoro-82M), provisional, per voice: each voice's figures stand alone, never pooled across voices, and never rank decoders");
+                Bench.Expect("30", "Section: one voice present, one missing, the header lines", string.Join(" | ", section30.Lines), "voices: 1/2 named voices present, 4 clips written to voice/ | Voice af_heart: licence Apache-2.0 (toy); engine kokoro; kokoro 0.9.4, misaki 0.9.4, speed 0.8; model sha256 aaaaaaaaaaaa, voice pack sha256 bbbbbbbbbbbb; render 0123456789ab; 4 clips | Missing voices: af_bella (no directory) | Voiced clips: 4 scored, per voice 4 clean clips | Voiced harness exit: 1; dump end: cases 4, unpinned: voiced clips carry no expected finals, so no pass count | Voices label: TTS-only (Kokoro-82M), provisional, per voice: each voice's figures stand alone, never pooled across voices, and never rank decoders");
                 var tables30 = section30.Voices[0].Tables;
                 Bench.Expect("31", "Section: the tables, a row per clip", string.Join(" | ", tables30.ConvertAll(t => t.Title + " " + t.Rows.Count)), "af_heart — latency 4 | af_heart — accuracy 4 | af_heart — totals over its positives 13 | af_heart — negative set 3");
                 var totals30 = tables30[2].Rows;
