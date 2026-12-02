@@ -1,8 +1,8 @@
 // ============================================================================
-// Purpose:  The bench's paced arithmetic: stamps on both clocks and their split, the command stage's split, the real-time factor from the read trace, push lateness, the matched-chunk compare and its check over two dumps, the wall view, the 20 ms finding and the paced section's assembly
+// Purpose:  The bench's paced arithmetic: stamps on both clocks and their split, the command stage's split, the real-time factor from the read trace, push lateness, the matched-chunk compare and its check over two dumps, the wall view, the 20 ms finding and the paced section's assembly, which also hands each clip's wall, compute and factor as numbers to cases.json
 // Layer:    Planning.AbRig
 // Owns:     BenchPaced (internal static class), BenchPaced.Factor (internal sealed class)
-// Depends:  Bench, BenchMetrics, BenchReport, Joined, JoinedInput, JoinedScorer, VoxrSlotDefinition, VoxrCommandDefinition
+// Depends:  Bench, BenchAb, BenchMetrics, BenchReport, Joined, JoinedInput, JoinedScorer, VoxrSlotDefinition, VoxrCommandDefinition
 // ============================================================================
 using System;
 using System.Collections.Generic;
@@ -25,7 +25,7 @@ namespace AbRig
             internal long Samples;
         }
 
-        internal static (string Audio, string Wall, string Compute) Split(
+        internal static (double Audio, double? Wall, double? Compute) SplitSeconds(
             long consumed,
             long wall,
             long e,
@@ -33,15 +33,42 @@ namespace AbRig
             long clip
         )
         {
-            string audio = BenchReport.Offset(consumed - e, r);
+            double audio = BenchReport.Seconds(consumed - e, r);
             if (consumed > clip + PacedPadding)
-                return (audio, Unpaced, Unpaced);
+                return (audio, null, null);
             return (
                 audio,
-                BenchReport.Offset(wall * r - e * 1000000, 1000000 * r),
-                BenchReport.Offset(wall * r - consumed * 1000000, 1000000 * r)
+                BenchReport.Seconds(wall * r - e * 1000000, 1000000 * r),
+                BenchReport.Seconds(wall * r - consumed * 1000000, 1000000 * r)
             );
         }
+
+        internal static (string Audio, string Wall, string Compute) Split(
+            long consumed,
+            long wall,
+            long e,
+            long r,
+            long clip
+        ) => SplitShown(SplitSeconds(consumed, wall, e, r, clip));
+
+        static (string Audio, string Wall, string Compute) SplitShown(
+            (double Audio, double? Wall, double? Compute) s
+        ) => (BenchReport.Shown(s.Audio), Shown(s.Wall, Unpaced), Shown(s.Compute, Unpaced));
+
+        internal static (double? Audio, double? Wall, double? Compute) CommandSeconds(
+            long? fast,
+            long? paced,
+            long e,
+            long r,
+            long t
+        ) =>
+            (
+                fast.HasValue ? Bench.FrameSeconds(fast.Value, e, r, t) : null,
+                paced.HasValue ? Bench.FrameSeconds(paced.Value, e, r, t) : null,
+                fast.HasValue && paced.HasValue
+                    ? BenchReport.Seconds(paced.Value - fast.Value, t)
+                    : null
+            );
 
         internal static (string Audio, string Wall, string Compute) CommandSplit(
             long? fast,
@@ -49,16 +76,14 @@ namespace AbRig
             long e,
             long r,
             long t
-        )
-        {
-            string audio = fast.HasValue ? Bench.FrameOffset(fast.Value, e, r, t) : "none";
-            string wall = paced.HasValue ? Bench.FrameOffset(paced.Value, e, r, t) : "none";
-            string compute =
-                fast.HasValue && paced.HasValue
-                    ? BenchReport.Offset(paced.Value - fast.Value, t)
-                    : "none";
-            return (audio, wall, compute);
-        }
+        ) => CommandShown(CommandSeconds(fast, paced, e, r, t));
+
+        static (string Audio, string Wall, string Compute) CommandShown(
+            (double? Audio, double? Wall, double? Compute) s
+        ) => (Shown(s.Audio, "none"), Shown(s.Wall, "none"), Shown(s.Compute, "none"));
+
+        static string Shown(double? seconds, string absent) =>
+            seconds.HasValue ? BenchReport.Shown(seconds.Value) : absent;
 
         internal static Factor Reads(List<(long Consumed, long At, long Pushed)> reads, long clip)
         {
@@ -292,7 +317,8 @@ namespace AbRig
             long t,
             long pace,
             int matchedExit,
-            int pacedExit
+            int pacedExit,
+            out Dictionary<string, BenchAb.Paced> timing
         )
         {
             var section = new BenchReport.Paced
@@ -301,6 +327,7 @@ namespace AbRig
                 MatchedExit = matchedExit,
                 PacedExit = pacedExit,
             };
+            timing = new Dictionary<string, BenchAb.Paced>(StringComparer.Ordinal);
             var factors = new List<Factor>();
             for (int i = 0; i < manifest.Cases.Count; i++)
             {
@@ -310,6 +337,8 @@ namespace AbRig
                 JoinedScorer.Outcome s = outcomes[i];
                 JoinedScorer.Outcome w = Joined.ScoreRecogniser(c, WallView(p), slots, commands);
                 Joined.AppliedGrammarGuard(c.Name, w.AppliedGrammar, pin);
+                BenchAb.Stages wall = default;
+                BenchAb.Stages compute = default;
                 if (c.Speech.Length == 0)
                 {
                     section.Split.Add((c.Name, "first partial", "n/a", "n/a", "n/a"));
@@ -323,44 +352,51 @@ namespace AbRig
                     long clip = p.Samples;
                     var selected = Bench.Selected(p);
                     JoinedInput.DumpResult first = selected.FirstPartial;
-                    (string Audio, string Wall, string Compute) partial =
+                    (double Audio, double? Wall, double? Compute)? partial =
                         first == null
-                            ? ("none", "none", "none")
-                            : Split(first.Consumed.Value, first.Wall.Value, e, r, clip);
+                            ? null
+                            : SplitSeconds(first.Consumed.Value, first.Wall.Value, e, r, clip);
+                    (string Audio, string Wall, string Compute) shown = partial.HasValue
+                        ? SplitShown(partial.Value)
+                        : ("none", "none", "none");
                     section.Split.Add(
-                        (c.Name, "first partial", partial.Audio, partial.Wall, partial.Compute)
+                        (c.Name, "first partial", shown.Audio, shown.Wall, shown.Compute)
                     );
                     if (selected.Finals.Count == 0)
                         section.Split.Add((c.Name, "finals", "none", "none", "none"));
+                    (double Audio, double? Wall, double? Compute)? last = null;
                     for (int k = 0; k < selected.Finals.Count; k++)
                     {
                         JoinedInput.DumpResult x = selected.Finals[k].Result;
-                        (string Audio, string Wall, string Compute) f = Split(
-                            x.Consumed.Value,
-                            x.Wall.Value,
-                            e,
-                            r,
-                            clip
-                        );
+                        last = SplitSeconds(x.Consumed.Value, x.Wall.Value, e, r, clip);
+                        (string Audio, string Wall, string Compute) f = SplitShown(last.Value);
                         section.Split.Add((c.Name, "final " + (k + 1), f.Audio, f.Wall, f.Compute));
                     }
-                    (string Audio, string Wall, string Compute) command = CommandSplit(
+                    (double? Audio, double? Wall, double? Compute) command = CommandSeconds(
                         Bench.FireFrame(s, t),
                         Bench.FireFrame(w, t),
                         e,
                         r,
                         t
                     );
+                    (string Audio, string Wall, string Compute) fired = CommandShown(command);
                     section.Split.Add(
-                        (c.Name, "command event", command.Audio, command.Wall, command.Compute)
+                        (c.Name, "command event", fired.Audio, fired.Wall, fired.Compute)
                     );
+                    wall = new BenchAb.Stages(partial?.Wall, last?.Wall, command.Wall);
+                    compute = new BenchAb.Stages(partial?.Compute, last?.Compute, command.Compute);
                 }
                 Factor read = Reads(m.Reads, m.Samples);
                 factors.Add(read);
+                BenchMetrics.Value ratio = Ratio(read.Decode, read.Samples, m.SampleRate);
+                timing.Add(
+                    c.Name,
+                    new BenchAb.Paced(wall, compute, ratio.Reason == null ? ratio.Number : null)
+                );
                 section.Factors.Add(
                     (
                         c.Name,
-                        Ratio(read.Decode, read.Samples, m.SampleRate).ToString(),
+                        ratio.ToString(),
                         read.Measured,
                         read.Merged,
                         m.Pushes.Count == 0 ? "undefined (no pushes)" : Lateness(m.Pushes),
