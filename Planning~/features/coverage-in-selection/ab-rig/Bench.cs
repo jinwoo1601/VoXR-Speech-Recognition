@@ -1407,7 +1407,7 @@ namespace AbRig
             Expect("73", "A1 guardrail (b) alone: STOP, its reason", Verdict(even, new BenchAb.FalseFires(1, 2, 20, null), p90), "verdict: STOP — (b) false fires on the negative set, B more than A (condition clean, TTS fixtures): A fires 1, B fires 2 (n = 20 negative cases each)");
             Expect("74", "A1 guardrail (c) alone: STOP, its reason", Verdict(even, fires, new BenchAb.CommandP90(0.3, 0.311, 40)), "verdict: STOP — (c) p90 audio-time command event, B later than A (condition clean, TTS fixtures): A +0.300 s, B +0.311 s (n = 40 cases firing in both arms)");
             Expect("75", "A1 no guardrail: no regression found", Verdict(even, fires, p90), "verdict: no regression found");
-            Expect("76", "A1 c > b significant: no gain claimed", Verdict(new BenchAb.Flips(52, 46, 52, 0, 6), fires, p90), "verdict: no regression found | note: in condition clean, TTS fixtures, c > b with p < 0.05 (b = 0, c = 6, n = 6 discordant of 52 cases, p = 0.03125); the flips are shown above, and a TTS result never proves a gain (adr-0008)");
+            Expect("76", "A1 c > b significant: no gain claimed", Verdict(new BenchAb.Flips(52, 46, 52, 0, 6), fires, p90), "verdict: no regression found | note: in condition clean, TTS fixtures, c > b with p < 0.05 (b = 0, c = 6, n = 6 discordant of 52 cases, p = 0.03125); the flips are shown in that block below, and a TTS result never proves a gain (adr-0008)");
 
             Console.WriteLine();
             Console.WriteLine(

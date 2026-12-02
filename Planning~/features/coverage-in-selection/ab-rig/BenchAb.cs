@@ -431,7 +431,7 @@ namespace AbRig
                             + s.Block
                             + ", c > b with p < 0.05 ("
                             + s.Flips.Text
-                            + "); the flips are shown above, and a TTS result never proves a gain (adr-0008)"
+                            + "); the flips are shown in that block below, and a TTS result never proves a gain (adr-0008)"
                     );
             }
             var lines = new List<string>
@@ -960,13 +960,13 @@ namespace AbRig
             md.Line("- McNemar: " + s.Flips.Text);
             md.Line("- b flips (A correct, B wrong): " + (flippedB.Count == 0 ? "none" : string.Join(", ", flippedB)));
             md.Line("- c flips (A wrong, B correct): " + (flippedC.Count == 0 ? "none" : string.Join(", ", flippedC)));
-            md.Line("- False fires on the negative set, first and extra, per arm, never netted (adr-0007): " + s.Fires.Text);
+            md.Line("- false fires: " + s.Fires.Text + "; on the negative set, first and extra, per arm, never netted (adr-0007)");
 
             md.Line("");
             md.Line("### Latency, audio time");
             md.Line("");
             md.Line(
-                "Seconds from the end of the clip's last speech segment, signed, over the block's non-negative clips; fast mode, repeat 1; final = the clip's last non-empty final; nearest-rank; B − A is per clip, over the clips stamped in both arms."
+                "Seconds from the end of the clip's last speech segment, signed, over the block's non-negative clips; fast mode, repeat 1; final = the clip's last non-empty final; nearest-rank; B − A is per clip, over the clips firing in both arms."
             );
             md.Line("");
             var latency = new List<string[]>();
@@ -985,12 +985,17 @@ namespace AbRig
                         va.Add(p.Value);
                     if (q.HasValue)
                         vb.Add(q.Value);
-                    if (p.HasValue && q.HasValue)
+                    if (
+                        p.HasValue
+                        && q.HasValue
+                        && x.Audio.Command.HasValue
+                        && y.Audio.Command.HasValue
+                    )
                         diff.Add(q.Value - p.Value);
                 }
                 latency.Add(Row(StageNames[k].Label, "A", Percentiles(va), "clips"));
                 latency.Add(Row(StageNames[k].Label, "B", Percentiles(vb), "clips"));
-                latency.Add(Row(StageNames[k].Label, "B − A, paired", Percentiles(diff), "clips stamped in both arms"));
+                latency.Add(Row(StageNames[k].Label, "B − A, paired", Percentiles(diff), "clips firing in both arms"));
             }
             md.Table(new[] { "Stage", "Series", "p50", "p90", "p99", "n" }, latency);
 
