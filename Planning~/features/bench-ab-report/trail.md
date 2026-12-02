@@ -6,3 +6,4 @@
 | 2026-12-02T20:35Z | requirements | an arm varies only bench.sh's existing configuration flags (--ref, --buffer/--window, --profile, --mode, --gain); a per-arm model is left to R41's own work | the human: "Existing flags only (Recommended)" | AskUserQuestion, this session | ruled |
 | 2026-12-02T20:45Z | requirements | --pin is an arm flag, beside --ref, --buffer/--window, --profile, --mode and --gain; A7 fails one arm by its pin | the human: "--pin is an arm flag." | this session | ruled |
 | 2026-12-02T20:50Z | G1 | requirements locked: 12 criteria A1–A12, every one Run or Agent, none held | the human: "Lock it" | Planning~/features/bench-ab-report/requirements.md | locked |
+| 2026-12-02T20:50Z | build | launched the build session bench-ab-report (pstack) under Planning~/features/bench-ab-report/contract.md | the grant is on record | Planning~/features/bench-ab-report/contract.md | launched |
