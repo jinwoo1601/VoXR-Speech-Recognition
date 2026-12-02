@@ -600,11 +600,11 @@ namespace AbRig
             return resolved;
         }
 
-        static string Key(Clip c) => c.Block + " / " + c.Case;
+        static (Block Block, string Case) Key(Clip c) => (c.Block, c.Case);
 
-        static Dictionary<string, Clip> Keyed(List<Clip> clips, string where)
+        static Dictionary<(Block Block, string Case), Clip> Keyed(List<Clip> clips, string where)
         {
-            var byKey = new Dictionary<string, Clip>(StringComparer.Ordinal);
+            var byKey = new Dictionary<(Block Block, string Case), Clip>();
             foreach (Clip c in clips)
                 if (!byKey.TryAdd(Key(c), c))
                     throw new JoinedInput.Stop(
@@ -616,11 +616,11 @@ namespace AbRig
 
         internal static void Determinism(string arm, List<List<Clip>> repeats)
         {
-            Dictionary<string, Clip> first = Keyed(repeats[0], "arm " + arm + ", repeat 1");
+            Dictionary<(Block Block, string Case), Clip> first = Keyed(repeats[0], "arm " + arm + ", repeat 1");
             for (int k = 1; k < repeats.Count; k++)
             {
                 string at = "arm " + arm + ", repeat " + Int(k + 1);
-                Dictionary<string, Clip> later = Keyed(repeats[k], at);
+                Dictionary<(Block Block, string Case), Clip> later = Keyed(repeats[k], at);
                 foreach (Clip c in repeats[k])
                 {
                     string why = !first.TryGetValue(Key(c), out Clip f) ? "not in repeat 1"
@@ -649,16 +649,16 @@ namespace AbRig
 
         static void Paired(List<Clip> a, List<Clip> b)
         {
-            Dictionary<string, Clip> ka = Keyed(a, "arm A, repeat 1");
-            Dictionary<string, Clip> kb = Keyed(b, "arm B, repeat 1");
+            Dictionary<(Block Block, string Case), Clip> ka = Keyed(a, "arm A, repeat 1");
+            Dictionary<(Block Block, string Case), Clip> kb = Keyed(b, "arm B, repeat 1");
             var onlyA = new List<string>();
             var onlyB = new List<string>();
-            foreach (string k in ka.Keys)
+            foreach (var k in ka.Keys)
                 if (!kb.ContainsKey(k))
-                    onlyA.Add(k);
-            foreach (string k in kb.Keys)
+                    onlyA.Add(k.Case + " (" + k.Block + ")");
+            foreach (var k in kb.Keys)
                 if (!ka.ContainsKey(k))
-                    onlyB.Add(k);
+                    onlyB.Add(k.Case + " (" + k.Block + ")");
             if (onlyA.Count > 0 || onlyB.Count > 0)
                 throw new JoinedInput.Stop(
                     2,
@@ -714,11 +714,16 @@ namespace AbRig
             return sides;
         }
 
-        static Summary Summarize(Block block, bool negativeSet, Side a, Side b)
+        static List<(Clip A, Clip B)> Pairs(Side a, Side b)
         {
-            Dictionary<string, Clip> bByCase = new Dictionary<string, Clip>(StringComparer.Ordinal);
+            var bByCase = new Dictionary<string, Clip>(StringComparer.Ordinal);
             foreach (Clip c in b.First)
                 bByCase.Add(c.Case, c);
+            return a.First.ConvertAll(x => (x, bByCase[x.Case]));
+        }
+
+        static Summary Summarize(Block block, bool negativeSet, List<(Clip A, Clip B)> pairs)
+        {
             int cases = 0,
                 correctA = 0,
                 correctB = 0,
@@ -729,9 +734,8 @@ namespace AbRig
                 negatives = 0;
             var commandA = new List<double>();
             var commandB = new List<double>();
-            foreach (Clip x in a.First)
+            foreach ((Clip x, Clip y) in pairs)
             {
-                Clip y = bByCase[x.Case];
                 if (x.Negative)
                 {
                     negatives++;
@@ -859,9 +863,10 @@ namespace AbRig
             var blocks = new List<Block>();
             Dictionary<Block, Side> sidesA = Sides(a, blocks);
             Dictionary<Block, Side> sidesB = Sides(b, null);
-            List<Summary> summaries = blocks.ConvertAll(k =>
-                Summarize(k, ra.NegativeSet, sidesA[k], sidesB[k])
-            );
+            List<List<(Clip A, Clip B)>> paired = blocks.ConvertAll(k => Pairs(sidesA[k], sidesB[k]));
+            var summaries = new List<Summary>();
+            for (int i = 0; i < blocks.Count; i++)
+                summaries.Add(Summarize(blocks[i], ra.NegativeSet, paired[i]));
 
             md.Line("");
             md.Line("## Verdict");
@@ -872,7 +877,7 @@ namespace AbRig
             }
 
             for (int i = 0; i < blocks.Count; i++)
-                BlockSection(md, summaries[i], sidesA[blocks[i]], sidesB[blocks[i]], paced);
+                BlockSection(md, summaries[i], paired[i], sidesA[blocks[i]], sidesB[blocks[i]], paced);
             return md.ToString();
         }
 
@@ -910,6 +915,7 @@ namespace AbRig
         static void BlockSection(
             Markdown md,
             Summary s,
+            List<(Clip A, Clip B)> pairs,
             Side a,
             Side b,
             bool paced
@@ -928,14 +934,10 @@ namespace AbRig
             }
             md.Table(new[] { "Guardrail", "Reading", "Flag" }, guards);
 
-            var bByCase = new Dictionary<string, Clip>(StringComparer.Ordinal);
-            foreach (Clip c in b.First)
-                bByCase.Add(c.Case, c);
             var flippedB = new List<string>();
             var flippedC = new List<string>();
-            foreach (Clip x in a.First)
+            foreach ((Clip x, Clip y) in pairs)
             {
-                Clip y = bByCase[x.Case];
                 if (x.Negative || x.Correct == y.Correct)
                     continue;
                 (x.Correct ? flippedB : flippedC).Add(x.Case + " (" + x.Class + " → " + y.Class + ")");
@@ -973,12 +975,12 @@ namespace AbRig
                 var va = new List<double>();
                 var vb = new List<double>();
                 var diff = new List<double>();
-                foreach (Clip x in a.First)
+                foreach ((Clip x, Clip y) in pairs)
                 {
                     if (x.Negative)
                         continue;
                     double? p = x.Audio[k];
-                    double? q = bByCase[x.Case].Audio[k];
+                    double? q = y.Audio[k];
                     if (p.HasValue)
                         va.Add(p.Value);
                     if (q.HasValue)
