@@ -1033,7 +1033,7 @@ namespace AbRig
                         Factor(p.P50),
                         Factor(p.P90),
                         Factor(p.P99),
-                        Int(p.N) + " clips over " + Int(side.Repeats.Count) + " repeats",
+                        Int(p.N) + " values over " + Int(side.Repeats.Count) + " repeats",
                     }
                 );
             }
