@@ -24,6 +24,7 @@
 - A3: fast and grid reports equal `main`'s.
 - A13, A14 and A15: harness 52/52, DocCheck 66/66, and the full check green on the head.
 - An independent review covered A6 and the diff.
+- A16: the maintainer approved all 12 voices by listening, 2026-12-02.
 
 **Look-list.**
 - One voiced report, `.scratch/bv/voiced/report.md`.

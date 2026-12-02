@@ -1,5 +1,7 @@
 # bench-voices: BLOCKED, 2026-11-30
 
+*Resolved 2026-12-02T14:10Z: the maintainer approved all 12 voices (A16); the trail's ruling row holds the words. The build went on to the landing.*
+
 ## Now, 2026-11-30T15:10Z: ready but for A16
 
 Every criterion but A16 is proven on the tree at the trail's last row, against the real 12-voice Kokoro cache. The trail rows from 12:07Z on hold the commands and outputs, and landing.md summarises them. The independent review gave VERDICT ACCEPT and A6 PASS.
