@@ -33,7 +33,7 @@ The block a record belongs to is the pair (`condition`, `voice`). The clean refe
 | False fires in a clean run | `not measured (no negative set in a clean run)`, guardrail (b) `not measured` | §2 In 8 |
 | Final = endpoint stage | The clip's last non-empty final | design §3 table: vosk's endpoint is observable only as the final; the last one closes the utterance whose speech end is the offset's origin |
 | Fast-mode figures across repeats | Repeat 1's, after the determinism self-check proves every repeat equal | §2 In 6 |
-| Paired B − A | Per block and stage, over clips stamped in both arms, nearest-rank p50/p90/p99 with n | §2 In 9 |
+| Paired B − A | Per block and stage, over the non-negative clips whose command fires in both arms and that carry the stage's stamp in both, nearest-rank p50/p90/p99 with n | §2 In 9; the first build paired every clip stamped in both arms, and the independent review's blocking finding B1 narrowed it |
 | Paced figures | Per arm, block and stage, over clips × repeats; RTF as p50/p90/p99 of per-clip ratios | §2 In 9; never a mean |
 | Spread | Per arm, block and stage, min–max across repeats of each repeat's compute p50 | §2 In 9 |
 | McNemar p | Exact binomial, two-sided: min(1, 2 · Σ_{i ≤ min(b,c)} C(b+c, i) / 2^(b+c)) | R6 :369 |
@@ -45,8 +45,14 @@ The block a record belongs to is the pair (`condition`, `voice`). The clean refe
 
 ## A3's mutant
 
-Recorded when A3 runs: the intent, its case count in the 52, and the edit to `Runtime/Commands/VoxrCommandRecogniser.cs` on the throwaway branch `ab-mutant`. See As-built.
+The intent `launch_weapon`, the expected intent of 11 of the 52 cases (the second most common, after `set_heading` at 14). The edit, on the throwaway local branch `ab-mutant`, guards the per-command event loop in `Runtime/Commands/VoxrCommandRecogniser.cs` (`OnCommandRecognised?.Invoke(_acceptedBuf[i])`) with `if (_acceptedBuf[i].Intent != "launch_weapon")`, so that intent is accepted but never fires. A3 measured b = 9, c = 0: 2 of the 11 cases were already wrong in arm A.
 
 ## As-built
 
-Filled at the end of the build.
+- `cases.json` holds the fields above. `profile` and `mode` read `Automatic` and `Continuous` when not named, as the report header states. `seed` is a string, since it is a ulong. `voices` is the array of named ids or null. `wall`, `compute` and `rtf` appear only in paced runs, and are null for a clip that was not paced.
+- `runs.tsv` opens with a header line. Each run's stdout goes to `<out>/<arm>-r<k>.log`; its stderr still shows.
+- `--bench ab` also refuses with exit 2 when A and B scored different clips, or the same clip twice.
+- Latency figures and guardrail (c) cover a block's non-negative clips only; negatives stay apart (adr-0007).
+- A block with no negative clips, in a run that has a negative set, reads `not measured (no negative clips in this block)`. This is the (clean, TTS fixtures) block of a voiced run.
+- The differing fields compare the seven resolved arm flags and the recorded config: staged from, recogniser settings, libvosk, modelConf sha and the recorded gain. A `--ref` change therefore lists `ref, staged from`.
+- An empty arm string survives `dotnet run --` to the ab verb, and the report reads `none given — bench.sh's defaults` (measured).
