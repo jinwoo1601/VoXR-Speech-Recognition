@@ -1,5 +1,5 @@
 // ============================================================================
-// Purpose:  The bench's condition pipeline: keyed streams, speed resampling, the synthetic room response and its RT60, pink noise, the mic filter, SNR and level, scaled truth and the grid; the condition and condition-check verbs; the negative set's clips and the noise-only twins; the add-on reader, MUSAN and SLR28 selection, the game-audio conditions and negatives
+// Purpose:  The bench's condition pipeline: keyed streams, speed resampling, the synthetic room response and its RT60, pink noise, the mic filter, SNR and level, scaled truth and the grid; the condition and condition-check verbs; the negative set's clips and the noise-only twins; the add-on reader, MUSAN and SLR28 selection, the game-audio conditions and negatives; the pipeline and cond/'s writers, shared with the voiced crossing
 // Layer:    Planning.AbRig
 // Owns:     BenchConditions (internal static class), BenchConditions.Rng (internal sealed class), BenchConditions.Step (internal sealed class), BenchConditions.AddOn, BenchConditions.AddOns (internal sealed classes)
 // Depends:  Bench, JoinedInput, Joined, JoinedScorer, VoxrSlotDefinition, VoxrCommandDefinition
@@ -817,7 +817,7 @@ namespace AbRig
             return pcm;
         }
 
-        static double[] ToDouble(short[] pcm)
+        internal static double[] ToDouble(short[] pcm)
         {
             var s = new double[pcm.Length];
             for (int k = 0; k < pcm.Length; k++)
@@ -843,7 +843,7 @@ namespace AbRig
                 );
         }
 
-        static (double[] S1, (long Start, long End)[] Speech) Speeded(
+        internal static (double[] S1, (long Start, long End)[] Speech) Speeded(
             JoinedInput.ManifestCase c,
             Step step,
             double[] source
@@ -947,7 +947,7 @@ namespace AbRig
             return Filter(Pink(new Rng(seed, clip, step.Id, "noise"), len));
         }
 
-        static Clip SpeechClip(
+        internal static Clip SpeechClip(
             ulong seed,
             JoinedInput.ManifestCase c,
             Step step,
@@ -1063,7 +1063,7 @@ namespace AbRig
             );
         }
 
-        static void WriteWav(string path, short[] y)
+        internal static void WriteWav(string path, short[] y)
         {
             var b = new byte[44 + 2 * y.Length];
             Encoding.ASCII.GetBytes("RIFF").CopyTo(b, 0);
@@ -1083,7 +1083,7 @@ namespace AbRig
             File.WriteAllBytes(path, b);
         }
 
-        static void WriteJson(string path, Action<Utf8JsonWriter> body)
+        internal static void WriteJson(string path, Action<Utf8JsonWriter> body)
         {
             using (var stream = new FileStream(path, FileMode.CreateNew))
             {
@@ -1101,6 +1101,149 @@ namespace AbRig
                     body(w);
                 stream.WriteByte((byte)'\n');
             }
+        }
+
+        internal static AddOns AddOnsAt(string audioRoot) =>
+            new AddOns
+            {
+                Root = audioRoot,
+                Musan = Folder(audioRoot, "musan", "musan/noise", true),
+                Slr28 = Folder(audioRoot, "slr28", Smallroom, true),
+                Game = Folder(audioRoot, "game-audio", "game-audio", false),
+                Responses = new Dictionary<string, (double[] H, double Rt60)>(StringComparer.Ordinal),
+            };
+
+        internal static Clip Clean(JoinedInput.ManifestCase c, short[] pcm) =>
+            (c.Name, c.Name, "clean", pcm, c.Speech, 0, 0, 0, 0, 0, 0, 0, null, 0, null, null, 0);
+
+        internal static void WriteCase(
+            Utf8JsonWriter w,
+            string file,
+            (long Start, long End)[] speech,
+            JoinedInput.ManifestCase c
+        )
+        {
+            w.WriteStartObject();
+            w.WriteString("file", file);
+            w.WriteStartArray("speech");
+            foreach (var span in speech)
+            {
+                w.WriteStartObject();
+                w.WriteNumber("start", span.Start);
+                w.WriteNumber("end", span.End);
+                w.WriteEndObject();
+            }
+            w.WriteEndArray();
+            w.WriteString("category", c.Category);
+            if (c.Phrase != null)
+                w.WriteString("phrase", c.Phrase);
+            else if (c.Segments != null)
+            {
+                w.WriteStartArray("segments");
+                foreach (string s in c.Segments)
+                    w.WriteStringValue(s);
+                w.WriteEndArray();
+            }
+            w.WriteString("expectedIntent", c.ExpectedIntent);
+            w.WriteStartArray("expectedSlots");
+            foreach (KeyValuePair<string, string> slot in c.ExpectedSlots)
+            {
+                w.WriteStartObject();
+                w.WriteString("name", slot.Key);
+                w.WriteString("value", slot.Value);
+                w.WriteEndObject();
+            }
+            w.WriteEndArray();
+            w.WriteEndObject();
+        }
+
+        internal static void WriteConditions(
+            string path,
+            ulong seed,
+            List<Step> steps,
+            AddOns a,
+            List<Clip> clips
+        )
+        {
+            WriteJson(
+                path,
+                w =>
+                {
+                    w.WriteStartObject();
+                    w.WriteString("seed", seed.ToString(CultureInfo.InvariantCulture));
+                    w.WriteStartArray("grid");
+                    foreach (Step step in steps)
+                        w.WriteStringValue(step.Id);
+                    w.WriteEndArray();
+                    w.WriteString(
+                        "noise",
+                        a.Musan != null
+                            ? "MUSAN (musan/noise, " + a.Musan.Count + " files)"
+                            : "generated (pink Gaussian)"
+                    );
+                    w.WriteString(
+                        "room",
+                        a.Slr28 != null
+                            ? "SLR28 ("
+                                + Smallroom
+                                + ", "
+                                + a.Slr28.Count
+                                + " files, RT60 0.2–0.5 s, direct path at lag 0)"
+                            : "synthetic (exponential decay)"
+                    );
+                    w.WriteString(
+                        "gameAudio",
+                        a.Game != null
+                            ? "supplied (game-audio, " + a.Game.Count + " files)"
+                            : NotSupplied
+                    );
+                    w.WriteNumber("highPassHz", HighPassHz);
+                    w.WriteNumber("peakHz", PeakHz);
+                    w.WriteNumber("peakGainDb", PeakGainDb);
+                    w.WriteNumber("peakQ", PeakQ);
+                    w.WriteNumber("lowPassHz", LowPassHz);
+                    if (a.Slr28 == null)
+                        w.WriteNumber("drrDb", DrrDb);
+                    w.WriteStartArray("levelRange");
+                    w.WriteNumberValue(LevelMin);
+                    w.WriteNumberValue(LevelMax);
+                    w.WriteEndArray();
+                    w.WriteString("levelDistribution", "log-uniform");
+                    w.WriteStartArray("clips");
+                    foreach (Clip k in clips)
+                    {
+                        w.WriteStartObject();
+                        w.WriteString("file", k.File);
+                        w.WriteString("source", k.Source);
+                        w.WriteString("condition", k.Condition);
+                        if (k.Partner != null)
+                        {
+                            w.WriteString("partner", k.Partner);
+                            w.WriteNumber("rms", k.Rms);
+                        }
+                        else if (k.Condition != "clean")
+                        {
+                            if (k.Response != null)
+                                w.WriteString("response", k.Response);
+                            else
+                                w.WriteNumber("drawnRt60", k.T);
+                            w.WriteNumber("draws", k.Draws);
+                            w.WriteNumber("level", k.Level);
+                            w.WriteNumber("snr", k.Snr);
+                            w.WriteNumber("peak", k.Peak);
+                            w.WriteNumber("rt60", k.Rt60);
+                        }
+                        if (k.Interferer != null)
+                        {
+                            w.WriteString("interferer", k.Interferer);
+                            w.WriteNumber("offset", k.Offset);
+                        }
+                        w.WriteEndObject();
+                    }
+                    w.WriteEndArray();
+                    w.WriteEndObject();
+                }
+            );
         }
 
         internal static int Condition(
@@ -1134,14 +1277,7 @@ namespace AbRig
             );
             JoinedInput.Manifest negatives = JoinedInput.ReadManifest(negativesPath);
             Bench.TruthCheck(negatives, root);
-            var a = new AddOns
-            {
-                Root = audioRoot,
-                Musan = Folder(audioRoot, "musan", "musan/noise", true),
-                Slr28 = Folder(audioRoot, "slr28", Smallroom, true),
-                Game = Folder(audioRoot, "game-audio", "game-audio", false),
-                Responses = new Dictionary<string, (double[] H, double Rt60)>(StringComparer.Ordinal),
-            };
+            AddOns a = AddOnsAt(audioRoot);
             var cases = new List<JoinedInput.ManifestCase>();
             foreach (JoinedInput.ManifestCase c in prelude.Manifest.Cases)
                 if (c.Category != "pause-lead" && c.Category != "ladder")
@@ -1197,8 +1333,7 @@ namespace AbRig
             {
                 short[] pcm = Bench.ReadPcm(Path.Combine(root, n.File));
                 double[] source = ToDouble(pcm);
-                Clip clean = (n.Name, n.Name, "clean", pcm, n.Speech, 0, 0, 0, 0, 0, 0, 0, null, 0, null, null, 0);
-                written.Add((clean, n));
+                written.Add((Clean(n, pcm), n));
                 foreach (Step step in steps)
                     written.Add((SpeechClip(seed, n, step, Speed(n, step, source), a), n));
             }
@@ -1286,124 +1421,13 @@ namespace AbRig
                     w.WriteString("provenance", prelude.Manifest.Provenance);
                     w.WriteStartArray("cases");
                     foreach (var (k, c) in written)
-                    {
-                        w.WriteStartObject();
-                        w.WriteString("file", "cond/" + k.File);
-                        w.WriteStartArray("speech");
-                        foreach (var span in k.Speech)
-                        {
-                            w.WriteStartObject();
-                            w.WriteNumber("start", span.Start);
-                            w.WriteNumber("end", span.End);
-                            w.WriteEndObject();
-                        }
-                        w.WriteEndArray();
-                        w.WriteString("category", c.Category);
-                        if (c.Phrase != null)
-                            w.WriteString("phrase", c.Phrase);
-                        else if (c.Segments != null)
-                        {
-                            w.WriteStartArray("segments");
-                            foreach (string s in c.Segments)
-                                w.WriteStringValue(s);
-                            w.WriteEndArray();
-                        }
-                        w.WriteString("expectedIntent", c.ExpectedIntent);
-                        w.WriteStartArray("expectedSlots");
-                        foreach (KeyValuePair<string, string> slot in c.ExpectedSlots)
-                        {
-                            w.WriteStartObject();
-                            w.WriteString("name", slot.Key);
-                            w.WriteString("value", slot.Value);
-                            w.WriteEndObject();
-                        }
-                        w.WriteEndArray();
-                        w.WriteEndObject();
-                    }
+                        WriteCase(w, "cond/" + k.File, k.Speech, c);
                     w.WriteEndArray();
                     w.WriteEndObject();
                 }
             );
 
-            WriteJson(
-                cond + "/conditions.json",
-                w =>
-                {
-                    w.WriteStartObject();
-                    w.WriteString("seed", seed.ToString(CultureInfo.InvariantCulture));
-                    w.WriteStartArray("grid");
-                    foreach (Step step in steps)
-                        w.WriteStringValue(step.Id);
-                    w.WriteEndArray();
-                    w.WriteString(
-                        "noise",
-                        a.Musan != null
-                            ? "MUSAN (musan/noise, " + a.Musan.Count + " files)"
-                            : "generated (pink Gaussian)"
-                    );
-                    w.WriteString(
-                        "room",
-                        a.Slr28 != null
-                            ? "SLR28 ("
-                                + Smallroom
-                                + ", "
-                                + a.Slr28.Count
-                                + " files, RT60 0.2–0.5 s, direct path at lag 0)"
-                            : "synthetic (exponential decay)"
-                    );
-                    w.WriteString(
-                        "gameAudio",
-                        a.Game != null
-                            ? "supplied (game-audio, " + a.Game.Count + " files)"
-                            : NotSupplied
-                    );
-                    w.WriteNumber("highPassHz", HighPassHz);
-                    w.WriteNumber("peakHz", PeakHz);
-                    w.WriteNumber("peakGainDb", PeakGainDb);
-                    w.WriteNumber("peakQ", PeakQ);
-                    w.WriteNumber("lowPassHz", LowPassHz);
-                    if (a.Slr28 == null)
-                        w.WriteNumber("drrDb", DrrDb);
-                    w.WriteStartArray("levelRange");
-                    w.WriteNumberValue(LevelMin);
-                    w.WriteNumberValue(LevelMax);
-                    w.WriteEndArray();
-                    w.WriteString("levelDistribution", "log-uniform");
-                    w.WriteStartArray("clips");
-                    foreach (var (k, _) in written)
-                    {
-                        w.WriteStartObject();
-                        w.WriteString("file", k.File);
-                        w.WriteString("source", k.Source);
-                        w.WriteString("condition", k.Condition);
-                        if (k.Partner != null)
-                        {
-                            w.WriteString("partner", k.Partner);
-                            w.WriteNumber("rms", k.Rms);
-                        }
-                        else if (k.Condition != "clean")
-                        {
-                            if (k.Response != null)
-                                w.WriteString("response", k.Response);
-                            else
-                                w.WriteNumber("drawnRt60", k.T);
-                            w.WriteNumber("draws", k.Draws);
-                            w.WriteNumber("level", k.Level);
-                            w.WriteNumber("snr", k.Snr);
-                            w.WriteNumber("peak", k.Peak);
-                            w.WriteNumber("rt60", k.Rt60);
-                        }
-                        if (k.Interferer != null)
-                        {
-                            w.WriteString("interferer", k.Interferer);
-                            w.WriteNumber("offset", k.Offset);
-                        }
-                        w.WriteEndObject();
-                    }
-                    w.WriteEndArray();
-                    w.WriteEndObject();
-                }
-            );
+            WriteConditions(cond + "/conditions.json", seed, steps, a, written.ConvertAll(x => x.K));
 
             JoinedInput.ReadManifest(cond + "/manifest.json");
             Console.Out.WriteLine(
