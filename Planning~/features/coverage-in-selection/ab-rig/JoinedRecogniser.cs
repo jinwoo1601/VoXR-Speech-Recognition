@@ -10,11 +10,12 @@
 // (*Stage layering*). One world per run of RunWorld: both staged
 // components built fresh, driven through Unity's messages by name, frame by frame on a fixed
 // clock, results served by the stand-in bridge on the first frame at or after their audio time
-// (*The player loop*, *The clock*, *Delivery*). `drive-check` runs five scripted worlds:
+// (*The player loop*, *The clock*, *Delivery*). `drive-check` runs ten scripted worlds, the
+// last five (`partial-*`) partial-holds-tail's speech-in-progress wait (issue #207):
 //
 //   --joined drive-check
 //
-// Exit 0 all five passed; 1 a world FAILed; 2 a stop (a staged error log or failed assert, a
+// Exit 0 all passed; 1 a world FAILed; 2 a stop (a staged error log or failed assert, a
 // world that did not come up, a command still pending at the horizon), named on stderr.
 using System;
 using System.Collections.Generic;
@@ -114,7 +115,8 @@ namespace AbRig
             string name,
             IReadOnlyList<(double AudioTime, bool Final, string Payload)> timeline,
             VoxrSlotDefinition[] slots,
-            VoxrCommandDefinition[] commands
+            VoxrCommandDefinition[] commands,
+            Action<VoxrCommandRecogniser> setup = null
         )
         {
             Debug.RigErrors.Clear();
@@ -124,6 +126,7 @@ namespace AbRig
 
             var speech = new VoxrSpeechRecogniser();
             var command = new VoxrCommandRecogniser();
+            setup?.Invoke(command);
 
             // Horizon: the last result's audio time (0 for an empty timeline) plus the staged
             // timers, then 3 frames (*The clock*, ruled 2026-10-15).
@@ -395,10 +398,11 @@ namespace AbRig
                 string name,
                 (double AudioTime, bool Final, string Payload)[] timeline,
                 VoxrCommandDefinition[] defs,
-                Func<List<Observation>, string> check
+                Func<List<Observation>, string> check,
+                Action<VoxrCommandRecogniser> setup = null
             )
             {
-                List<Observation> observed = RunWorld(name, timeline, slots, defs);
+                List<Observation> observed = RunWorld(name, timeline, slots, defs, setup);
                 foreach (Observation o in observed)
                     Print(o);
                 string why = check(observed);
@@ -505,6 +509,143 @@ namespace AbRig
                 }
             );
 
+            // 6-10. Speech in progress (issue #207): a non-empty partial after the buffer's last
+            // final holds the buffer open until the next final, at most bufferWindow after the
+            // last such partial. Each world runs beside a control, the same timeline with its
+            // partials removed: the player shape at main, which never hears a partial.
+            const float PartialWindow = 2f;
+            Action<VoxrCommandRecogniser> held = c =>
+            {
+                c.BufferWindow = PartialWindow;
+                c.EagerFlushOnCompleteMatch = true;
+                c.PrefixHoldSeconds = 0.6f;
+            };
+            Action<VoxrCommandRecogniser> windowed = c => c.BufferWindow = PartialWindow;
+
+            List<Observation> Control(
+                (double AudioTime, bool Final, string Payload)[] timeline,
+                Action<VoxrCommandRecogniser> setup
+            ) =>
+                Events(
+                    RunWorld("control", Array.FindAll(timeline, r => r.Final), slots, commands, setup),
+                    "fire"
+                );
+
+            const string Head = "orient heading one two zero";
+
+            // 6. A held tail is not cut off: the hold would close at 1.6, the tail's final lands at 2.2.
+            var holdTail = new[]
+            {
+                (1.0, true, FinalPayload(Head)),
+                (1.26, false, PartialPayload("mark")),
+                (1.51, false, PartialPayload("mark one")),
+                (2.2, true, FinalPayload("mark one five")),
+            };
+            World(
+                "partial-hold-tail",
+                holdTail,
+                commands,
+                o =>
+                {
+                    List<Observation> control = Control(holdTail, held);
+                    if (control.Count == 0 || control[0].Frame >= DeliveryFrame(2.2) || HasSlot(control[0], "elevation"))
+                        return "control " + Describe(control) + ", want the head alone fired before the tail's final";
+                    List<Observation> fires = Events(o, "fire");
+                    if (fires.Count != 1 || fires[0].Intent != "set_heading" || !HasSlot(fires[0], "elevation")
+                        || fires[0].Frame < DeliveryFrame(2.2))
+                        return "fires " + Describe(fires) + ", want one set_heading with elevation at or after frame " + DeliveryFrame(2.2);
+                    return null;
+                },
+                held
+            );
+
+            // 7. A window-length tail is not lost: the window would close at 3.0, the tail's final lands at 3.22.
+            var windowTail = new[]
+            {
+                (1.0, true, FinalPayload("set distance torpedo range")),
+                (1.51, false, PartialPayload("target")),
+                (3.22, true, FinalPayload("target hotel one")),
+            };
+            World(
+                "partial-window-tail",
+                windowTail,
+                commands,
+                o =>
+                {
+                    List<Observation> control = Control(windowTail, windowed);
+                    if (control.Exists(e => e.Intent == "set_distance_named"))
+                        return "control " + Describe(control) + ", want no set_distance_named";
+                    List<Observation> fires = Events(o, "fire");
+                    if (fires.Count != 1 || fires[0].Intent != "set_distance_named"
+                        || !HasSlot(fires[0], "range") || !HasSlot(fires[0], "target")
+                        || fires[0].Frame < DeliveryFrame(3.22))
+                        return "fires " + Describe(fires) + ", want one set_distance_named with range and target at or after frame " + DeliveryFrame(3.22);
+                    return null;
+                },
+                windowed
+            );
+
+            // 8. The wait is bounded: partials to 1.5, no final after; the flush is bufferWindow after the last.
+            var noFinal = new[]
+            {
+                (1.0, true, FinalPayload(Head)),
+                (1.26, false, PartialPayload("mark")),
+                (1.5, false, PartialPayload("mark one")),
+            };
+            World(
+                "partial-no-final",
+                noFinal,
+                commands,
+                o => SameFire(Events(o, "fire"), Control(noFinal, held), AfterFrame(DeliveryFrame(1.5), PartialWindow)),
+                held
+            );
+
+            // 9. An empty final ends the wait: the hold is long past when it lands at 2.2.
+            var emptyFinal = new[]
+            {
+                (1.0, true, FinalPayload(Head)),
+                (1.26, false, PartialPayload("mark")),
+                (2.2, true, EmptyFinalPayload),
+            };
+            World(
+                "partial-empty-final",
+                emptyFinal,
+                commands,
+                o =>
+                {
+                    List<Observation> control = Control(new[] { emptyFinal[0] }, held);
+                    int d = DeliveryFrame(2.2);
+                    List<Observation> fires = Events(o, "fire");
+                    if (control.Count != 1 || fires.Count != 1 || fires[0].Intent != control[0].Intent
+                        || fires[0].Frame < d || fires[0].Frame > d + 1)
+                        return "fires " + Describe(fires) + ", want one " + Describe(control) + " intent at frame " + d + " or " + (d + 1);
+                    return null;
+                },
+                held
+            );
+
+            // 10. Silence partials change nothing: the fire equals the control's, frame and command.
+            var silence = new[]
+            {
+                (1.0, true, FinalPayload(Head)),
+                (1.26, false, PartialPayload("")),
+                (1.51, false, PartialPayload("")),
+                (2.2, false, PartialPayload("")),
+            };
+            World(
+                "partial-silence",
+                silence,
+                commands,
+                o =>
+                {
+                    List<Observation> control = Control(silence, held);
+                    return control.Count == 1
+                        ? SameFire(Events(o, "fire"), control, control[0].Frame)
+                        : "control " + Describe(control) + ", want one fire";
+                },
+                held
+            );
+
             Console.Out.WriteLine("drive-check: " + passed + "/" + worlds + " worlds passed");
             return passed == worlds ? 0 : 1;
         }
@@ -521,6 +662,28 @@ namespace AbRig
             return OneAt(fires, intent, at)
                 ? null
                 : "fires " + Describe(fires) + ", want one " + intent + " at frame " + at;
+        }
+
+        static bool HasSlot(Observation e, string slot) =>
+            Array.Exists(e.Slots ?? Array.Empty<VoxrSlotMatch>(), m => m.Name == slot);
+
+        // One fire at frame `at`, the same command the control fired: intent and slots.
+        static string SameFire(List<Observation> fires, List<Observation> control, int at)
+        {
+            if (control.Count != 1)
+                return "control " + Describe(control) + ", want one fire";
+            if (fires.Count == 1 && fires[0].Frame == at && fires[0].Intent == control[0].Intent
+                && SlotText(fires[0]) == SlotText(control[0]))
+                return null;
+            return "fires " + Describe(fires) + ", want one " + control[0].Intent + " " + SlotText(control[0]) + " at frame " + at;
+        }
+
+        static string SlotText(Observation e)
+        {
+            var parts = new List<string>();
+            foreach (VoxrSlotMatch m in e.Slots ?? Array.Empty<VoxrSlotMatch>())
+                parts.Add(m.Name + "=" + m.Value);
+            return "[" + string.Join(", ", parts) + "]";
         }
 
         static string Describe(List<Observation> observed)
@@ -552,6 +715,9 @@ namespace AbRig
         }
 
         static string PartialPayload(string text) => "{\"partial\":\"" + text + "\"}";
+
+        // Vosk's final when it heard no speech: no result array, empty text.
+        const string EmptyFinalPayload = "{\"text\":\"\"}";
 
         static void Print(Observation o) => Console.Out.WriteLine(Line(o));
 
