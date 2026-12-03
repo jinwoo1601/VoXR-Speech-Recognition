@@ -142,6 +142,7 @@ namespace AbRig
             "leadSilenceSeconds",
             "noiseFloorDbfs",
             "firstWord",
+            "respell",
         };
 
         static readonly string[] PinKeys =
@@ -527,6 +528,7 @@ namespace AbRig
 
                 var mc = new ManifestCase { File = file.GetString(), Layer = "parser" };
                 string named = path + ": case \"" + mc.File + "\"";
+                string[] respelt = null;
                 foreach (JsonProperty p in c.EnumerateObject())
                 {
                     if (p.Name == "speech")
@@ -649,6 +651,22 @@ namespace AbRig
                     }
                     else if (p.Name == "expectedSlots")
                         mc.ExpectedSlots = ReadExpectedSlots(p.Value, named);
+                    else if (p.Name == "respell")
+                        respelt = ReadRespell(p.Value, named);
+                }
+                if (respelt != null)
+                {
+                    var words = new HashSet<string>(StringComparer.Ordinal);
+                    string[] texts =
+                        mc.Segments != null && mc.Segments.Length > 0 ? mc.Segments : new[] { mc.Phrase ?? "" };
+                    foreach (string text in texts)
+                        words.UnionWith(text.Split(' ', StringSplitOptions.RemoveEmptyEntries));
+                    foreach (string word in respelt)
+                        if (!words.Contains(word))
+                            throw new Stop(
+                                2,
+                                named + ": key `respell`: \"" + word + "\" is not a word of its phrase or segments"
+                            );
                 }
                 if (mc.ExpectedIntent == null)
                     throw new Stop(2, named + ": no key `expectedIntent`");
@@ -668,6 +686,25 @@ namespace AbRig
                 manifest.Cases.Add(mc);
             }
             return manifest;
+        }
+
+        // Validated, never kept on ManifestCase: only the TTS render (voices.py) speaks `respell`;
+        // scoring reads the phrase as written.
+        static string[] ReadRespell(JsonElement value, string named)
+        {
+            if (value.ValueKind != JsonValueKind.Object)
+                throw new Stop(2, named + ": key `respell` is not an object of word to spoken text");
+            var words = new List<string>();
+            foreach (JsonProperty p in value.EnumerateObject())
+            {
+                if (p.Value.ValueKind != JsonValueKind.String || p.Value.GetString().Length == 0)
+                    throw new Stop(
+                        2,
+                        named + ": key `respell`: \"" + p.Name + "\" is not respelt as a non-empty string"
+                    );
+                words.Add(p.Name);
+            }
+            return words.ToArray();
         }
 
         static KeyValuePair<string, string>[] ReadExpectedSlots(JsonElement value, string named)

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # =============================================================================
-# Purpose:  Rendering the bench's voiced set into the add-on cache with Kokoro or the Piper stand-in, and its known-value self-check (--self-check)
+# Purpose:  Rendering the bench's voiced set into the add-on cache with Kokoro or the Piper stand-in, each case's `respell` words spoken as respelt, and its known-value self-check (--self-check)
 # Layer:    Tests.Fixtures
 # Owns:     (script, no public types)
 # Depends:  generate (build_case, write_wav, read_pcm, speech_truth, synth, silence, TruthStop); numpy, soxr; kokoro, misaki for --engine kokoro and --live (venv-installed by voices.sh)
@@ -74,6 +74,11 @@ def texts(case):
     return case["segments"] if case.get("segments") else [case["phrase"]]
 
 
+def respelt(case, text):
+    respell = case.get("respell", {})
+    return " ".join(respell.get(word, word) for word in text.split(" "))
+
+
 def lang(vid):
     return "a" if vid.startswith(("af_", "am_")) else "b"
 
@@ -96,8 +101,20 @@ def heard(convert, text):
     return unspoken([(t.text, t.phonemes) for t in convert(text)[1]])
 
 
+def refusals(code, convert, cases):
+    lines = []
+    for case in cases:
+        for text in (respelt(case, t) for t in texts(case)):
+            words = heard(convert, text)
+            if words:
+                lines.append(f'voices: {code}: "{text}": no phonemes for: {", ".join(words)}; '
+                             f'respell it in the case\'s "respell" key, as {{"{words[0]}": "<spoken text>"}}')
+    return lines
+
+
 def clip(case, path, spans):
-    entry = {k: case[k] for k in ("file", "phrase", "segments", "gapSeconds", "peak") if k in case}
+    entry = {k: case[k] for k in ("file", "phrase", "segments", "gapSeconds", "peak", "respell")
+             if k in case}
     entry["speech"] = [{"start": s, "end": e} for s, e in spans]
     entry["realizedPeak"] = round(max(abs(v) for v in generate.read_pcm(path)) / 32767, 6)
     entry["sha256"] = sha256(path)
@@ -155,7 +172,8 @@ def render(vid, cases, speak, root, head):
         for case in cases:
             name = stem(case) + ".wav"
             for attempt in range(1, ATTEMPTS + 1):
-                generate.write_wav(partial / name, gated(case, generate.build_case(case, speak)))
+                generate.write_wav(partial / name, gated(
+                    case, generate.build_case(case, lambda text: speak(respelt(case, text)))))
                 try:
                     spans = generate.speech_truth(dict(case, file=name), partial)
                 except generate.TruthStop as refusal:
@@ -203,16 +221,9 @@ def render_kokoro(ids, cases, root, model_dir):
         if not path.is_file():
             stop(f"voices: missing file: {path}")
     langs = sorted({lang(vid) for vid in ids})
-    refused = 0
-    for code in langs:
-        convert = g2p(code)
-        for case in cases:
-            for text in texts(case):
-                words = heard(convert, text)
-                if words:
-                    print(f'voices: {code}: "{text}": no phonemes for: {", ".join(words)}',
-                          file=sys.stderr)
-                    refused += 1
+    refused = [line for code in langs for line in refusals(code, g2p(code), cases)]
+    for line in refused:
+        print(line, file=sys.stderr)
     if refused:
         sys.exit(1)
     # kokoro/pipeline.py imports misaki.espeak unconditionally; voices.sh uninstalls that GPL fallback, so an empty module stands in.
@@ -258,6 +269,11 @@ def toy_pcm(tail):
     x[L:L + 4800] = 0.5
     x[L + 4800:L + 7800] = tail * (-1.0) ** np.arange(3000)
     return np.round(x * 32767.0).astype(np.int64)
+
+
+def toy_g2p(text):
+    return None, [types.SimpleNamespace(text=w, phonemes=None if w == "pdc" else "x")
+                  for w in text.split()]
 
 
 def refusal_text(spec):
@@ -309,12 +325,29 @@ def self_check(live):
          'voices: voice "af_heart" named twice'),
         ("voices unknown", lambda: refusal_text("xx"),
          f'voices: unknown voice "xx": valid: {", ".join(IDS)}'),
+        ("respelt: whole words, case-sensitive",
+         lambda: respelt({"respell": {"pdc": "p d c"}}, "set pdc to pdcs PDC pdc"),
+         "set p d c to pdcs PDC p d c"),
+        ("respelt: no respell", lambda: respelt({}, "set pdc to defensive"), "set pdc to defensive"),
+        ("refusal names the word and the respell key",
+         lambda: refusals("a", toy_g2p, [{"phrase": "set pdc to defensive"}]),
+         ['voices: a: "set pdc to defensive": no phonemes for: pdc; '
+          'respell it in the case\'s "respell" key, as {"pdc": "<spoken text>"}']),
+        ("refusal checks the respelt text",
+         lambda: refusals("a", toy_g2p, [{"segments": ["set pdc", "to defensive"],
+                                          "respell": {"pdc": "p d c"}}]),
+         []),
     ]
     if live:
         for code in ("a", "b"):
             toys.append((f"live G2P {code}",
                          lambda code=code: heard(g2p(code), "open zorblax fire"),
                          ["zorblax"]))
+        toys.append(("live G2P a: pdc", lambda: heard(g2p("a"), "set pdc to defensive"), ["pdc"]))
+        toys.append(("live G2P a: pdc respelt",
+                     lambda: heard(g2p("a"), respelt({"respell": {"pdc": "p d c"}},
+                                                     "set pdc to defensive")),
+                     []))
     passed = 0
     for n, (name, run, want) in enumerate(toys, 1):
         got = run()

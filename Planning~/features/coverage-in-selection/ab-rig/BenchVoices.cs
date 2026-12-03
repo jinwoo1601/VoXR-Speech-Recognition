@@ -107,7 +107,7 @@ namespace AbRig
             "voicePackSha256",
         };
         static readonly string[] NullableKeys = { "kokoroVersion", "misakiVersion", "kokoroSpeed", "voicePackSha256" };
-        static readonly string[] TextKeys = { "phrase", "segments", "gapSeconds", "peak" };
+        static readonly string[] TextKeys = { "phrase", "segments", "gapSeconds", "peak", "respell" };
         const string Baseline = "voices: baseline only — Kokoro not provisioned";
         const double PeakMin = 0.04;
         const double PeakMax = 0.4;
@@ -1420,6 +1420,20 @@ namespace AbRig
                 var negative35 = tables35[5].Rows;
                 Bench.Expect("36", "Section crossed: the clean column is the voice's clean clips", string.Join(" | ", curve35[0][1], curve35[0][2], curve35[6][1], curve35[6][2]), "0.5000 (n=2 phrases, 2 cases) | 0.0000 (n=1 phrases, 1 cases) | 1.0000 (n=2 phrases, 2 cases) | 1.0000 (n=1 phrases, 1 cases)");
                 Bench.Expect("37", "Section crossed: negatives by group, per case and per hour", string.Join(" | ", negative35[0][2], negative35[0][3], negative35[3][3]), "0 — set too easy (n=1 phrases, 1 cases; fires 0, 2.0 s) | undefined (no negative cases) (n=0 phrases, 0 cases; fires 0, 0.0 s) | 3600.0000 (n=1 phrases, 1 cases; fires 1, 1.0 s)");
+
+                string Respelt(string name, string respell)
+                {
+                    string path = dir + "/" + name + ".json";
+                    File.WriteAllText(path, "{\"provenance\":\"toy\",\"cases\":[{\"file\":\"audio/tts/t.wav\",\"segments\":[\"set pdc\",\"to defensive\"],\"respell\":" + respell + ",\"expectedIntent\":\"\",\"expectedSlots\":[]}]}", JoinedInput.StrictUtf8);
+                    return Bench.Caught(() => JoinedInput.ReadManifest(path).Cases[0].Segments[0]);
+                }
+                string refused = "stop 2: " + dir + "/m{0}.json: case \"audio/tts/t.wav\": key `respell`";
+                Bench.Expect("38", "Manifest: respell a word of a segment, unscored", Respelt("m38", "{\"pdc\":\"p d c\"}"), "set pdc");
+                Bench.Expect("39", "Manifest: respell not an object", Respelt("m39", "[\"pdc\"]"), string.Format(refused, 39) + " is not an object of word to spoken text");
+                Bench.Expect("40", "Manifest: respell to an empty string", Respelt("m40", "{\"pdc\":\"\"}"), string.Format(refused, 40) + ": \"pdc\" is not respelt as a non-empty string");
+                Bench.Expect("41", "Manifest: respell a word not in the case", Respelt("m41", "{\"set pdc\":\"p d c\"}"), string.Format(refused, 41) + ": \"set pdc\" is not a word of its phrase or segments");
+                string respelt42 = Clip("audio/tts/t.wav", "toy", "0.2", 19200, sha).Replace("\"peak\":0.2,", "\"peak\":0.2,\"respell\":{\"toy\":\"toi\"},");
+                Bench.Expect("42", "Survey: rendered with a respelling the manifest lacks", Looked(Cache("s42", "af_heart", Record("af_heart", engine, respelt42 + "," + negative), wav), "af_heart"), stop + "t.wav: \"respell\" differs from its manifest");
             }
             finally
             {
