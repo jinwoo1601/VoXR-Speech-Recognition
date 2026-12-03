@@ -1,7 +1,7 @@
 // ============================================================================
 // Purpose:  The bench's report: an offset's seconds and their shown form, fast mode's header and per-case rows, and a paced run's section, and a conditioned run's header lines and sections, built into one deterministic markdown text, written and printed, the paced section under one condition, and a voiced run's header lines and a section per voice
 // Layer:    Planning.AbRig
-// Owns:     BenchReport (internal static class), BenchReport.Header (internal sealed class), BenchReport.Case (internal sealed class), BenchReport.Paced (internal sealed class), BenchReport.Conditioned (internal sealed class), BenchReport.Voiced (internal sealed class)
+// Owns:     BenchReport (internal static class), BenchReport.Header (internal sealed class), BenchReport.Case (internal sealed class), BenchReport.Fire (internal sealed record), BenchReport.Paced (internal sealed class), BenchReport.Conditioned (internal sealed class), BenchReport.Voiced (internal sealed class)
 // Depends:  BenchMetrics, Joined, JoinedReport, JoinedScorer
 // ============================================================================
 using System;
@@ -9,6 +9,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Text;
+using VoXR.Commands;
 
 namespace AbRig
 {
@@ -43,9 +44,33 @@ namespace AbRig
             internal string Class;
             internal int FinalCount;
             internal int ExtraFires;
+            internal string Fired = "-";
             internal string Pending;
             internal string Wer;
         }
+
+        internal sealed record Fire(string Intent, KeyValuePair<string, string>[] Slots)
+        {
+            internal static Fire[] Of(VoxrCommand[] fired) =>
+                Array.ConvertAll(
+                    fired,
+                    c => new Fire(
+                        c.Intent,
+                        Array.ConvertAll(
+                            c.Slots ?? Array.Empty<VoxrSlotMatch>(),
+                            s => new KeyValuePair<string, string>(s.Name, s.Value)
+                        )
+                    )
+                );
+
+            public override string ToString() =>
+                Intent + "(" + string.Join(", ", Array.ConvertAll(Slots, s => s.Key + "=" + s.Value)) + ")";
+        }
+
+        internal static string Fired(string cls, Fire[] fired) =>
+            cls == "correct-fire" || cls == "correct-no-fire" || fired.Length == 0
+                ? "-"
+                : string.Join("; ", Array.ConvertAll(fired, f => f.ToString()));
 
         internal sealed class Paced
         {
@@ -272,8 +297,8 @@ namespace AbRig
             Line("");
             Line("## Accuracy");
             Line("");
-            Line("| Case | Class | Finals | Extra fires | Pending | WER |");
-            Line("|---|---|---|---|---|---|");
+            Line("| Case | Class | Finals | Extra fires | Fired | Pending | WER |");
+            Line("|---|---|---|---|---|---|---|");
             foreach (Case c in cases)
                 Line(
                     "| "
@@ -284,6 +309,8 @@ namespace AbRig
                         + Int(c.FinalCount)
                         + " | "
                         + Int(c.ExtraFires)
+                        + " | "
+                        + c.Fired
                         + " | "
                         + c.Pending
                         + " | "
@@ -350,8 +377,8 @@ namespace AbRig
                 Line("");
                 Line("Per clip and condition; each condition's totals are its curve points.");
                 Line("");
-                Line("| Clip | Condition | Class | Finals | Extra fires | Pending | WER |");
-                Line("|---|---|---|---|---|---|---|");
+                Line("| Clip | Condition | Class | Finals | Extra fires | Fired | Pending | WER |");
+                Line("|---|---|---|---|---|---|---|---|");
                 foreach ((Case Case, string Source, string Condition) r in conditioned.Rows)
                     Line(
                         "| "
@@ -364,6 +391,8 @@ namespace AbRig
                             + Int(r.Case.FinalCount)
                             + " | "
                             + Int(r.Case.ExtraFires)
+                            + " | "
+                            + r.Case.Fired
                             + " | "
                             + r.Case.Pending
                             + " | "

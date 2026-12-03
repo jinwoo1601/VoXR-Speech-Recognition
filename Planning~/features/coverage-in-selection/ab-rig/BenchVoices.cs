@@ -107,7 +107,16 @@ namespace AbRig
             "voicePackSha256",
         };
         static readonly string[] NullableKeys = { "kokoroVersion", "misakiVersion", "kokoroSpeed", "voicePackSha256" };
-        static readonly string[] TextKeys = { "phrase", "segments", "gapSeconds", "peak" };
+        static readonly string[] TextKeys =
+        {
+            "phrase",
+            "segments",
+            "gapSeconds",
+            "peak",
+            "respell",
+            "leadSilenceSeconds",
+            "noiseFloorDbfs",
+        };
         const string Baseline = "voices: baseline only — Kokoro not provisioned";
         const double PeakMin = 0.04;
         const double PeakMax = 0.4;
@@ -158,7 +167,7 @@ namespace AbRig
                 );
         }
 
-        static List<Source> Set(string manifestPath, string negativesPath)
+        static List<Source> Set(string manifestPath, string negativesPath, bool pauses)
         {
             var set = new List<Source>();
             void Add(string path, bool all)
@@ -175,7 +184,7 @@ namespace AbRig
                     bool spoken =
                         !string.IsNullOrEmpty(c.Phrase)
                         || (c.Segments != null && c.Segments.Length > 0);
-                    if (all || (c.Category != "pause-lead" && c.Category != "ladder" && spoken))
+                    if (all || (spoken && (pauses || !c.Pause)))
                         set.Add((c, raw));
                 }
             }
@@ -243,7 +252,7 @@ namespace AbRig
             return list;
         }
 
-        static Surveyed Survey(List<string> ids, string audioRoot, List<Source> set)
+        static Surveyed Survey(List<string> ids, string audioRoot, List<Source> set, bool pauses)
         {
             var present = new List<(string Id, JsonElement Record)>();
             var missing = new List<(string Id, string Reason)>();
@@ -278,6 +287,18 @@ namespace AbRig
                 string named = record.GetProperty("id").GetString();
                 if (named != id)
                     throw new JoinedInput.Stop(2, at + " names \"" + named + "\"");
+                bool held =
+                    record.TryGetProperty("pauses", out JsonElement mark) && mark.ValueKind == JsonValueKind.True;
+                if (held != pauses)
+                    throw new JoinedInput.Stop(
+                        2,
+                        at
+                            + (
+                                held
+                                    ? " holds the pause cases: run with --voice-pauses, or render without --pauses"
+                                    : " holds no pause cases: render with --pauses, or run without --voice-pauses"
+                            )
+                    );
                 for (int i = 0; i < Math.Max(clips.Count, set.Count); i++)
                 {
                     string mine = i < clips.Count ? clips[i].GetProperty("file").GetString() : "(none)";
@@ -592,7 +613,8 @@ namespace AbRig
             string negativesPath,
             string audioRoot,
             string condition,
-            string seedText
+            string seedText,
+            bool pauses
         )
         {
             List<string> ids = Pick(voices);
@@ -606,12 +628,12 @@ namespace AbRig
             }
             Bench.FastPrelude(dumpPath, null, manifestPath, pinPath, root);
             Fresh(outDir);
-            List<Source> set = Set(manifestPath, negativesPath);
+            List<Source> set = Set(manifestPath, negativesPath, pauses);
             JsonElement harness = JoinedInput.ParseObject(
                 File.ReadAllText(harnessPin, JoinedInput.StrictUtf8),
                 harnessPin
             );
-            Surveyed surveyed = Survey(ids, audioRoot, set);
+            Surveyed surveyed = Survey(ids, audioRoot, set, pauses);
             BenchConditions.AddOns a =
                 steps != null && surveyed.Present.Count > 0 ? BenchConditions.AddOnsAt(audioRoot) : null;
             Deliver(outDir, audioRoot, harness, ids, set, surveyed, seed, steps, a);
@@ -951,7 +973,7 @@ namespace AbRig
                 BenchReport.Case r = e.Row;
                 latency.Add(new[] { r.Name, Category(r), r.FirstPartial, r.Finals, r.CommandEvent });
                 accuracy.Add(
-                    new[] { r.Name, Category(r), r.Class, Int(r.FinalCount), Int(r.ExtraFires), r.Pending, r.Wer }
+                    new[] { r.Name, Category(r), r.Class, Int(r.FinalCount), Int(r.ExtraFires), r.Fired, r.Pending, r.Wer }
                 );
             }
 
@@ -1015,7 +1037,7 @@ namespace AbRig
             var tables = new List<(string Title, string[] Header, List<string[]> Rows)>
             {
                 (voice.Id + " — latency", new[] { "Clip", "Category", "First partial", "Finals", "Command event" }, latency),
-                (voice.Id + " — accuracy", new[] { "Clip", "Category", "Class", "Finals", "Extra fires", "Pending", "WER" }, accuracy),
+                (voice.Id + " — accuracy", new[] { "Clip", "Category", "Class", "Finals", "Extra fires", "Fired", "Pending", "WER" }, accuracy),
                 (voice.Id + " — totals over its positives", new[] { "Total", "Value" }, totals),
                 (voice.Id + " — negative set", new[] { "Group", "False fires per case", "False fires per hour" }, negatives),
             };
@@ -1198,7 +1220,7 @@ namespace AbRig
 
                 File.WriteAllText(dir + "/manifest.json", "{\"voice\":\"toy\",\"provenance\":\"toy\",\"cases\":[{\"file\":\"audio/tts/t.wav\",\"speech\":[{\"start\":100,\"end\":200}],\"category\":\"clean\",\"phrase\":\"toy\",\"peak\":0.2,\"expectedIntent\":\"\",\"expectedSlots\":[]}]}", JoinedInput.StrictUtf8);
                 File.WriteAllText(dir + "/negatives.json", "{\"voice\":\"toy\",\"provenance\":\"toy\",\"cases\":[{\"file\":\"audio/negatives/n.wav\",\"speech\":[{\"start\":100,\"end\":200}],\"category\":\"negative-out-of-set\",\"phrase\":\"toy n\",\"peak\":0.2,\"expectedIntent\":\"\",\"expectedSlots\":[]}]}", JoinedInput.StrictUtf8);
-                List<Source> set = Set(dir + "/manifest.json", dir + "/negatives.json");
+                List<Source> set = Set(dir + "/manifest.json", dir + "/negatives.json", false);
 
                 byte[] wav = ToyWav(6553);
                 string sha = Hex(SHA256.HashData(wav));
@@ -1221,10 +1243,11 @@ namespace AbRig
                     File.WriteAllBytes(v + "/n.wav", wav);
                     return root;
                 }
-                string Looked(string root, params string[] named) =>
+                string Looked(string root, params string[] named) => LookedFor(false, root, named);
+                string LookedFor(bool pauses, string root, params string[] named) =>
                     Bench.Caught(() =>
                     {
-                        Surveyed s = Survey(new List<string>(named), root, set);
+                        Surveyed s = Survey(new List<string>(named), root, set, pauses);
                         var parts = new List<string>();
                         foreach (var (id, reason) in s.Missing)
                             parts.Add(id + ": " + reason);
@@ -1272,7 +1295,7 @@ namespace AbRig
                         return Bench.Caught(() =>
                         {
                             var ids = new List<string>(named);
-                            Deliver(outDir, root, harness, ids, set, Survey(ids, root, set), 0, null, null);
+                            Deliver(outDir, root, harness, ids, set, Survey(ids, root, set, false), 0, null, null);
                             return "delivered";
                         });
                     }
@@ -1415,11 +1438,33 @@ namespace AbRig
                 voice30.Crossed[step35].Negatives.Add(n35);
                 x30.Steps = BenchConditions.Steps(step35, false);
                 var tables35 = Section(x30, new List<Result> { voice30 }).Voices[0].Tables;
-                Bench.Expect("35", "Section crossed: a curve and its negatives per speed", string.Join(" | ", tables35.ConvertAll(t => t.Title + " " + string.Join(",", t.Header))), "af_heart — latency Clip,Category,First partial,Finals,Command event | af_heart — accuracy Clip,Category,Class,Finals,Extra fires,Pending,WER | af_heart — totals over its positives Total,Value | af_heart — negative set Group,False fires per case,False fires per hour | af_heart — Speed 1.0 Metric,clean,s1.0-snr20 | af_heart — Speed 1.0 negatives Group,Rate,clean,s1.0-snr20");
+                Bench.Expect("35", "Section crossed: a curve and its negatives per speed", string.Join(" | ", tables35.ConvertAll(t => t.Title + " " + string.Join(",", t.Header))), "af_heart — latency Clip,Category,First partial,Finals,Command event | af_heart — accuracy Clip,Category,Class,Finals,Extra fires,Fired,Pending,WER | af_heart — totals over its positives Total,Value | af_heart — negative set Group,False fires per case,False fires per hour | af_heart — Speed 1.0 Metric,clean,s1.0-snr20 | af_heart — Speed 1.0 negatives Group,Rate,clean,s1.0-snr20");
                 var curve35 = tables35[4].Rows;
                 var negative35 = tables35[5].Rows;
                 Bench.Expect("36", "Section crossed: the clean column is the voice's clean clips", string.Join(" | ", curve35[0][1], curve35[0][2], curve35[6][1], curve35[6][2]), "0.5000 (n=2 phrases, 2 cases) | 0.0000 (n=1 phrases, 1 cases) | 1.0000 (n=2 phrases, 2 cases) | 1.0000 (n=1 phrases, 1 cases)");
                 Bench.Expect("37", "Section crossed: negatives by group, per case and per hour", string.Join(" | ", negative35[0][2], negative35[0][3], negative35[3][3]), "0 — set too easy (n=1 phrases, 1 cases; fires 0, 2.0 s) | undefined (no negative cases) (n=0 phrases, 0 cases; fires 0, 0.0 s) | 3600.0000 (n=1 phrases, 1 cases; fires 1, 1.0 s)");
+
+                string Respelt(string name, string respell)
+                {
+                    string path = dir + "/" + name + ".json";
+                    File.WriteAllText(path, "{\"provenance\":\"toy\",\"cases\":[{\"file\":\"audio/tts/t.wav\",\"segments\":[\"set pdc\",\"to defensive\"],\"respell\":" + respell + ",\"expectedIntent\":\"\",\"expectedSlots\":[]}]}", JoinedInput.StrictUtf8);
+                    return Bench.Caught(() => JoinedInput.ReadManifest(path).Cases[0].Segments[0]);
+                }
+                string refused = "stop 2: " + dir + "/m{0}.json: case \"audio/tts/t.wav\": key `respell`";
+                Bench.Expect("38", "Manifest: respell a word of a segment, unscored", Respelt("m38", "{\"pdc\":\"p d c\"}"), "set pdc");
+                Bench.Expect("39", "Manifest: respell not an object", Respelt("m39", "[\"pdc\"]"), string.Format(refused, 39) + " is not an object of word to spoken text");
+                Bench.Expect("40", "Manifest: respell to an empty string", Respelt("m40", "{\"pdc\":\"\"}"), string.Format(refused, 40) + ": \"pdc\" is not respelt as a non-empty string");
+                Bench.Expect("41", "Manifest: respell a word not in the case", Respelt("m41", "{\"set pdc\":\"p d c\"}"), string.Format(refused, 41) + ": \"set pdc\" is not a word of its phrase or segments");
+                string respelt42 = Clip("audio/tts/t.wav", "toy", "0.2", 19200, sha).Replace("\"peak\":0.2,", "\"peak\":0.2,\"respell\":{\"toy\":\"toi\"},");
+                Bench.Expect("42", "Survey: rendered with a respelling the manifest lacks", Looked(Cache("s42", "af_heart", Record("af_heart", engine, respelt42 + "," + negative), wav), "af_heart"), stop + "t.wav: \"respell\" differs from its manifest");
+                Bench.Expect("43", "Survey: rendered with the pauses, run without", Looked(Cache("s43", "af_heart", Valid("af_heart", sha).Replace("\"clips\":", "\"pauses\":true,\"clips\":"), wav), "af_heart"), stop + "voice.json holds the pause cases: run with --voice-pauses, or render without --pauses");
+                Bench.Expect("44", "Survey: rendered without the pauses, run with", LookedFor(true, Cache("s44", "af_heart", Valid("af_heart", sha), wav), "af_heart"), stop + "voice.json holds no pause cases: render with --pauses, or run without --voice-pauses");
+                File.WriteAllText(dir + "/m46.json", "{\"provenance\":\"toy\",\"cases\":[{\"file\":\"audio/tts/p.wav\",\"category\":\"pause-lead\",\"firstWord\":\"fire\",\"phrase\":\"fire\",\"expectedIntent\":\"\",\"expectedSlots\":[]},{\"file\":\"audio/tts/t.wav\",\"category\":\"clean\",\"phrase\":\"toy\",\"expectedIntent\":\"\",\"expectedSlots\":[]},{\"file\":\"audio/tts/l.wav\",\"category\":\"ladder\",\"segments\":[\"a\",\"b\"],\"expectedIntent\":\"\",\"expectedSlots\":[]}]}", JoinedInput.StrictUtf8);
+                string Named46(bool pauses) => string.Join(" ", Set(dir + "/m46.json", dir + "/negatives.json", pauses).ConvertAll(s => s.C.Name));
+                Bench.Expect("45", "Set: the pause cases only with the flag, manifest order", Named46(false) + " | " + Named46(true), "t.wav n.wav | p.wav t.wav l.wav n.wav");
+                Bench.Expect("46", "Survey: rendered and run with the pauses", LookedFor(true, Cache("s45", "af_heart", Valid("af_heart", sha).Replace("\"clips\":", "\"pauses\":true,\"clips\":"), wav), "af_heart"), "voices: 1/1 named voices present, 2 clips written to voice/ | 1 present | none missing");
+                string lead47 = Clip("audio/tts/t.wav", "toy", "0.2", 19200, sha).Replace("\"peak\":0.2,", "\"peak\":0.2,\"leadSilenceSeconds\":2.0,");
+                Bench.Expect("47", "Survey: rendered with a lead silence the manifest lacks", Looked(Cache("s47", "af_heart", Record("af_heart", engine, lead47 + "," + negative), wav), "af_heart"), stop + "t.wav: \"leadSilenceSeconds\" differs from its manifest");
             }
             finally
             {

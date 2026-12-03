@@ -1,6 +1,6 @@
 # STATUS — VoXR-Speech-Recognition
 
-updated: 2026-12-03
+updated: 2026-12-04
 
 ## Current
 
@@ -8,3 +8,4 @@ updated: 2026-12-03
 - **`lab-next-level-probes`**: (lab, marker branch, never checked out): Phase B probes in `.scratch/lab-next-level-probes/`; next: probe plan.
 - **`release`**: held by the human 2026-10-13 (RSE-1 first when it resumes; `2.1.0` proposed).
 - **`plan`**: next-level rulings (`Planning~/research/2026-09-05-next-level/05-rulings.md`): A done; B probes none run; C: R1 merged, audio bench 5/5 merged (PR #206 last), R5 human and R4 negative corpora not started; D: R11, R15+R14 merged; R17, R12, R22, R41, R30, model download-on-demand not started.
+- **`partial-holds-tail`**: entry requirements · kind development · branch worktree-partial-holds-tail · tree D:/Workspace/VoXR-Speech-Recognition/.claude/worktrees/partial-holds-tail · trail Planning~/features/partial-holds-tail/trail.md · session 9f3b1de5-7176-4cf4-a0ea-72ff0e3342e6
