@@ -124,7 +124,7 @@ commandRecogniser.InjectText("cease fire", words);
 ### Inject Raw Recogniser Events
 
 ```csharp
-// Bypass the command pipeline entirely -- fires speech recogniser events directly
+// Fire the speech recogniser's own events, as if VOSK produced them
 recogniser.InjectResult("hello world");
 recogniser.InjectPartialResult("hel");
 ```
@@ -132,7 +132,7 @@ recogniser.InjectPartialResult("hel");
 ### Notes
 
 - `InjectText` feeds text through the full command pipeline (parser, threshold, buffer, debounce). Call `FlushPendingBuffer()` after injection if you need synchronous results (e.g. in tests).
-- `InjectResult` and `InjectPartialResult` fire events on `VoxrSpeechRecogniser` directly, bypassing the command recogniser. Use these to test speech-level event handling.
+- `InjectResult` and `InjectPartialResult` fire events on `VoxrSpeechRecogniser` directly, as if VOSK produced them. Use these to test speech-level event handling. A `VoxrCommandRecogniser` subscribed to that recogniser hears them like real results: an injected final is buffered and parsed, and an injected non-empty partial can hold its buffer open ([speech in progress](command-recognition.md#speech-in-progress-a-tail-already-being-spoken)).
 - `CreateSimulatedWords` generates `VoxrWord[]` with uniform confidence and sequential timing. Useful for testing `minConfidence` threshold behaviour.
 
 ---

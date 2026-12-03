@@ -1008,8 +1008,11 @@ deliberate trade-offs rather than oversights.
 
 ### Utterance buffer drops split commands if the pause exceeds `bufferWindow`
 
-- **Repro**: Pause longer than `bufferWindow` mid-command. The first half
-  flushes before the second half arrives, and neither matches a pattern.
+- **Repro**: Pause longer than `bufferWindow` mid-command, in silence. The first half
+  flushes before the second half arrives, and neither matches a pattern. A second
+  half the speaker has already *started* when the window would close is not lost:
+  its partial results hold the buffer open until its final arrives, at most
+  `bufferWindow` after the last of them (#207).
 - **Where seen**: v2.3 Phase 5.3, v2.3 Phase 4.1 note.
 - **Root cause**: By design — the buffer has to flush eventually or it would
   merge unrelated speech. There is no retry.
@@ -1043,6 +1046,32 @@ deliberate trade-offs rather than oversights.
     zero-latency endpoint.
   - Avoid registering commands that are exact prefixes of others when low latency
     matters — e.g. give the shorter command a distinct extra keyword.
+
+### Speech that starts inside the hold or window joins the buffered command
+
+- **Repro**: With the sample grammar, `bufferWindow` 2, `eagerFlushOnCompleteMatch`
+  on and `prefixHoldSeconds` 0.6, say "set heading one", then, inside the 0.6 s
+  hold, a stray phrase VOSK finalises as "hotel one target". The buffer waits for
+  that phrase and parses "set heading one hotel one target", which scores `0.500`
+  (measured with the ab-rig parser replay) against the default `minScore` of `0.6`,
+  so nothing fires. Before #207 the partials were ignored outside the Editor, the
+  hold closed first, and "set heading one" fired alone at `1.000`.
+- **Where seen**: by design in #207, the fix for tails cut off by the prefix hold
+  or the window.
+- **Root cause**: a non-empty partial after the buffer's last final is speech in
+  progress, and the buffer cannot tell a continuation from unrelated speech until
+  the final arrives. So it waits for every phrase the speaker starts in time, and
+  [coverage](#coverage-demotes-a-command-when-it-explains-too-little-of-what-was-said)
+  charges the held command for the words of a stray phrase it cannot explain. A
+  short held command followed by a stray in-grammar word can fall below `minScore`
+  where it used to fire alone. A held command followed by any speech also fires
+  later: when that speech's final arrives, at most `bufferWindow` after its last
+  partial, rather than `prefixHoldSeconds` after the head.
+- **Workaround**:
+  - Use push-to-talk (`VoxrPushToTalkController`); `ReleaseTalk` calls
+    `FlushPendingBuffer()`, which flushes at once whether or not speech is in
+    progress.
+  - Register the fuller phrasings, so the joined speech has a pattern to land on.
 
 ### A spoken slot value is silently discarded when its introducing word is dropped (residual case)
 

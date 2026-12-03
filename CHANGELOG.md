@@ -41,6 +41,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A tail the speaker has already started is no longer cut off by the prefix hold or the utterance buffer's window.** The buffer used to be driven by final results alone, and `VoxrCommandRecogniser` listened to partial results only in the Editor. So with `eagerFlushOnCompleteMatch` and `prefixHoldSeconds`, a complete-but-extendable head fired alone while its tail was still being spoken, and the tail's final then completed nothing. A split order whose tail finalised after `bufferWindow` was lost the same way. Now, while the buffer holds a final, a non-empty partial that arrives after it is speech in progress: the buffer does not flush on its timer (the window or the hold) until the next final, empty or not, or until `bufferWindow` after the last such partial if no final comes, so it always flushes in bounded time. Partials are heard in player builds as well as the Editor. Empty (silence) partials change nothing; `bufferWindow` 0, `FlushPendingBuffer()` and disabling the component behave as before. It is fixed behaviour with no new field or public API. The trade-off, speech that starts inside the hold or window joining the buffered command, is in `KNOWN_LIMITATIONS.md`. ([#207](https://github.com/jinwoo1601/VoXR-Speech-Recognition/issues/207))
+
 - The Tactical sample's log panels show their line break, not a literal `\n`, and its UI is a World Space canvas on Main Camera, so it shows on Quest (EPR-3).
 
 - The Tactical sample README no longer says its panels are head-locked on Quest: the scene has no TrackedPoseDriver or XR Origin, so that depends on your XR setup (LBC-1).
