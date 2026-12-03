@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # =============================================================================
-# Purpose:  Bootstrap the Kokoro toolchain and render the bench's voiced set, or render the Piper stand-in (--stand-in) or self-check (--self-check)
+# Purpose:  Bootstrap the Kokoro toolchain and render the bench's voiced set, with the pause-lead and ladder cases under --pauses, or render the Piper stand-in (--stand-in) or self-check (--self-check)
 # Layer:    Tests.Fixtures
 # Owns:     (script, no public types)
 # Depends:  generate.sh's Piper venv and voice (--stand-in, --self-check); Python >=3.10,<3.13 via VOXR_PYTHON, py -3, python3 or python for the Kokoro venv (venv-installed: kokoro, soxr, numpy, en_core_web_sm; espeakng-loader and phonemizer-fork removed)
@@ -8,13 +8,14 @@
 set -euo pipefail
 
 usage() {
-    echo "usage: voices.sh [--stand-in] [--root DIR] [--voices all|ID,...] | --self-check [--live]" >&2
+    echo "usage: voices.sh [--stand-in] [--pauses] [--root DIR] [--voices all|ID,...] | --self-check [--live]" >&2
     exit 2
 }
 
 STAND_IN=
 SELF_CHECK=
 LIVE=
+PAUSES=
 ROOT=
 VOICES=
 while [ $# -gt 0 ]; do
@@ -22,6 +23,7 @@ while [ $# -gt 0 ]; do
         --stand-in) STAND_IN=1 ;;
         --self-check) SELF_CHECK=1 ;;
         --live) LIVE=1 ;;
+        --pauses) PAUSES=1 ;;
         --root) [ $# -ge 2 ] || usage; ROOT="$2"; shift ;;
         --voices) [ $# -ge 2 ] || usage; VOICES="$2"; shift ;;
         *) usage ;;
@@ -29,7 +31,7 @@ while [ $# -gt 0 ]; do
     shift
 done
 if [ -n "$LIVE" ] && [ -z "$SELF_CHECK" ]; then usage; fi
-if [ -n "$SELF_CHECK" ] && { [ -n "$STAND_IN" ] || [ -n "$ROOT" ] || [ -n "$VOICES" ]; }; then usage; fi
+if [ -n "$SELF_CHECK" ] && { [ -n "$STAND_IN" ] || [ -n "$PAUSES" ] || [ -n "$ROOT" ] || [ -n "$VOICES" ]; }; then usage; fi
 if [ -n "$STAND_IN" ] && [ -z "$ROOT" ]; then
     echo "voices.sh: --stand-in needs --root" >&2
     exit 2
@@ -58,7 +60,7 @@ if [ -z "$LIVE" ] && { [ -n "$SELF_CHECK" ] || [ -n "$STAND_IN" ]; }; then
         "$VBIN/python$EXE" -B voices.py --self-check
     else
         "$VBIN/python$EXE" -B voices.py --engine piper --root "$ROOT" --voices "${VOICES:-all}" \
-            --piper-bin "$VBIN/piper$EXE" --data-dir "$DATA_DIR"
+            --piper-bin "$VBIN/piper$EXE" --data-dir "$DATA_DIR" ${PAUSES:+--pauses}
     fi
     exit 0
 fi
@@ -109,5 +111,5 @@ if [ -n "$LIVE" ]; then
     HF_HUB_OFFLINE=1 "$KBIN/python$EXE" -B voices.py --self-check --live
 else
     HF_HUB_OFFLINE=1 "$KBIN/python$EXE" -B voices.py --engine kokoro --root "$ROOT" \
-        --voices "${VOICES:-all}" --model-dir "$MODEL"
+        --voices "${VOICES:-all}" --model-dir "$MODEL" ${PAUSES:+--pauses}
 fi

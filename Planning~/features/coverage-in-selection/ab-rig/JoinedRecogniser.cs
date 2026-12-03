@@ -289,6 +289,7 @@ namespace AbRig
             {
                 HasPrimary = fires.Count > 0,
                 ExtraFires = Math.Max(0, fires.Count - 1),
+                Fired = fires.ConvertAll(f => f.Command).ToArray(),
                 FinalCount = d.Finals.Count,
                 FireTimes = new double[fires.Count],
                 AppliedGrammar = BridgeNative.RigAppliedGrammar,

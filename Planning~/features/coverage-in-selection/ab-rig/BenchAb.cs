@@ -55,11 +55,12 @@ namespace AbRig
             string Source,
             string Category,
             string Class,
-            int Fires,
+            BenchReport.Fire[] Fired,
             Stages Audio,
             Paced Paced
         )
         {
+            internal int Fires => Fired.Length;
             internal bool Negative => Array.IndexOf(NegativeCategories, Category) >= 0;
             internal bool Correct => Class == "correct-fire" || Class == "correct-no-fire";
             internal Block Block => new Block(Condition, Voice);
@@ -137,6 +138,23 @@ namespace AbRig
                 w.WriteString("class", c.Class);
                 w.WriteBoolean("correct", c.Correct);
                 w.WriteNumber("fires", c.Fires);
+                w.WriteStartArray("fired");
+                foreach (BenchReport.Fire f in c.Fired)
+                {
+                    w.WriteStartObject();
+                    w.WriteString("intent", f.Intent);
+                    w.WriteStartArray("slots");
+                    foreach (KeyValuePair<string, string> s in f.Slots)
+                    {
+                        w.WriteStartObject();
+                        w.WriteString("name", s.Key);
+                        w.WriteString("value", s.Value);
+                        w.WriteEndObject();
+                    }
+                    w.WriteEndArray();
+                    w.WriteEndObject();
+                }
+                w.WriteEndArray();
                 StagesOf(w, "audio", c.Audio);
                 if (run.Paced)
                 {
@@ -237,7 +255,7 @@ namespace AbRig
                         c.GetProperty("source").GetString(),
                         c.GetProperty("category").GetString(),
                         c.GetProperty("class").GetString(),
-                        c.GetProperty("fires").GetInt32(),
+                        FiredFrom(c.GetProperty("fired")),
                         StagesFrom(c.GetProperty("audio")),
                         paced
                     );
@@ -247,6 +265,16 @@ namespace AbRig
                     )
                         throw new FormatException(
                             "case \"" + clip.Case + "\": `negative` or `correct` disagrees with its category or class"
+                        );
+                    int fires = c.GetProperty("fires").GetInt32();
+                    if (fires != clip.Fires)
+                        throw new FormatException(
+                            "case \""
+                                + clip.Case
+                                + "\": `fires` "
+                                + Int(fires)
+                                + " disagrees with `fired`'s "
+                                + Int(clip.Fires)
                         );
                     clips.Add(clip);
                 }
@@ -278,6 +306,24 @@ namespace AbRig
 
         static double? NumberOf(JsonElement e) =>
             e.ValueKind == JsonValueKind.Null ? null : e.GetDouble();
+
+        static BenchReport.Fire[] FiredFrom(JsonElement e)
+        {
+            var fired = new List<BenchReport.Fire>();
+            foreach (JsonElement f in e.EnumerateArray())
+            {
+                var slots = new List<KeyValuePair<string, string>>();
+                foreach (JsonElement s in f.GetProperty("slots").EnumerateArray())
+                    slots.Add(
+                        new KeyValuePair<string, string>(
+                            s.GetProperty("name").GetString(),
+                            s.GetProperty("value").GetString()
+                        )
+                    );
+                fired.Add(new BenchReport.Fire(f.GetProperty("intent").GetString(), slots.ToArray()));
+            }
+            return fired.ToArray();
+        }
 
         static Stages StagesFrom(JsonElement e) =>
             new Stages(

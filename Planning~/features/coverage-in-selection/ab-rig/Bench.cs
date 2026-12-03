@@ -125,10 +125,16 @@ namespace AbRig
                     return BenchAb.Run(args);
                 if (verb == "voice")
                 {
-                    bool crossed =
-                        args.Length == 24 && args[20] == "--condition" && args[22] == "--seed";
+                    bool pauses = args[^1] == "--voice-pauses";
+                    int given = pauses ? args.Length - 1 : args.Length;
+                    bool crossed = given == 24 && args[20] == "--condition" && args[22] == "--seed";
+                    if (pauses && crossed)
+                        throw new JoinedInput.Stop(
+                            2,
+                            "voices: --voice-pauses with --condition: the pause cases are clean only, as in a conditioned run"
+                        );
                     if (
-                        (args.Length != 20 && !crossed)
+                        (given != 20 && !crossed)
                         || args[2] != "--dump"
                         || args[4] != "--manifest"
                         || args[6] != "--pin"
@@ -141,7 +147,7 @@ namespace AbRig
                     )
                         throw new JoinedInput.Stop(
                             2,
-                            "usage: --bench voice --dump <dump.jsonl> --manifest <manifest.json> --pin <expectations.json> --fixtures-root <dir> --harness-pin <pin.json> --out <dir> --voices all|<id>[,<id>...] --negatives <manifest.json> --audio-root <dir> [--condition <name> --seed <n>]"
+                            "usage: --bench voice --dump <dump.jsonl> --manifest <manifest.json> --pin <expectations.json> --fixtures-root <dir> --harness-pin <pin.json> --out <dir> --voices all|<id>[,<id>...] --negatives <manifest.json> --audio-root <dir> [--condition <name> --seed <n> | --voice-pauses]"
                         );
                     return BenchVoices.Voice(
                         args[3],
@@ -154,7 +160,8 @@ namespace AbRig
                         args[17],
                         args[19],
                         crossed ? args[21] : null,
-                        crossed ? args[23] : null
+                        crossed ? args[23] : null,
+                        pauses
                     );
                 }
                 BenchVoices.Inputs voices = null;
@@ -623,7 +630,7 @@ namespace AbRig
                 e.Source,
                 e.C.Category,
                 e.S.Class,
-                BenchCurves.Fires(e.S),
+                BenchReport.Fire.Of(e.S.Fired),
                 Audio(e.C, e.D, e.S, t),
                 paced
             );
@@ -843,6 +850,7 @@ namespace AbRig
                 Class = s.Class,
                 FinalCount = s.FinalCount,
                 ExtraFires = s.ExtraFires,
+                Fired = BenchReport.Fired(s.Class, BenchReport.Fire.Of(s.Fired)),
             };
             if (c.Speech.Length == 0)
             {
@@ -1408,6 +1416,49 @@ namespace AbRig
             Expect("74", "A1 guardrail (c) alone: STOP, its reason", Verdict(even, fires, new BenchAb.CommandP90(0.3, 0.311, 40)), "verdict: STOP — (c) p90 audio-time command event, B later than A (condition clean, TTS fixtures): A +0.300 s, B +0.311 s (n = 40 cases firing in both arms)");
             Expect("75", "A1 no guardrail: no regression found", Verdict(even, fires, p90), "verdict: no regression found");
             Expect("76", "A1 c > b significant: no gain claimed", Verdict(new BenchAb.Flips(52, 46, 52, 0, 6), fires, p90), "verdict: no regression found | note: in condition clean, TTS fixtures, c > b with p < 0.05 (b = 0, c = 6, n = 6 discordant of 52 cases, p = 0.03125); the flips are shown in that block below, and a TTS result never proves a gain (adr-0008)");
+
+            VoxrCommand Command(string intent, params (string Name, string Value)[] slots) =>
+                new VoxrCommand(intent, Array.ConvertAll(slots, s => new VoxrSlotMatch(s.Name, s.Value)), 0.9f, 0.9f, intent);
+            var wrong77 = new JoinedScorer.Outcome
+            {
+                Class = "wrong-intent",
+                FireTimes = new[] { 1.0 },
+                Fired = new[] { Command("orient_to_heading", ("heading", "two seven zero")) },
+            };
+            var run77 = new BenchAb.RunHeader(new[] { "toy" }, "ModelDefault", "fast", -18, "v", "c", Array.Empty<string>(), 100, Array.Empty<KeyValuePair<string, string>>(), false, null, "clean", "", null, null, false);
+            var clip77 = new BenchAb.Clip("clean", null, "a.wav", "a.wav", "toy", wrong77.Class, BenchReport.Fire.Of(wrong77.Fired), new BenchAb.Stages(null, null, null), null);
+            string cases77 = "metrics-check-cases.json";
+            try
+            {
+                BenchAb.WriteCases(cases77, run77, new List<BenchAb.Clip> { clip77 });
+                BenchAb.Clip read77 = BenchAb.ReadCases(cases77).Clips[0];
+                Expect("77", "issue-209 cases.json: a wrong intent's fired", read77.Fires + " | " + BenchReport.Fired(read77.Class, read77.Fired), "1 | orient_to_heading(heading=two seven zero)");
+                File.WriteAllText(cases77, File.ReadAllText(cases77).Replace("\"fires\": 1", "\"fires\": 2"), JoinedInput.StrictUtf8);
+                Expect(
+                    "78",
+                    "issue-209 cases.json: fires disagrees with fired",
+                    Caught(() => BenchAb.ReadCases(cases77).Clips.Count.ToString(CultureInfo.InvariantCulture)),
+                    "stop 2: ab: metrics-check-cases.json: FormatException: case \"a.wav\": `fires` 2 disagrees with `fired`'s 1: no comparison"
+                );
+            }
+            finally
+            {
+                File.Delete(cases77);
+            }
+            var false79 = new JoinedScorer.Outcome
+            {
+                Class = "false-fire",
+                FireTimes = new[] { 1.0, 1.5 },
+                Fired = new[] { Command("a", ("x", "1")), Command("b") },
+            };
+            Expect("79", "issue-209 Fired cell: a false fire, two fires", Stamps(toy, toyDump, false79, t).Fired, "a(x=1); b()");
+            var correct80 = new JoinedScorer.Outcome
+            {
+                Class = "correct-fire",
+                FireTimes = new[] { 1.5 },
+                Fired = new[] { Command("fire") },
+            };
+            Expect("80", "issue-209 Fired cell: a correct fire", Stamps(toy, toyDump, correct80, t).Fired, "-");
 
             Console.WriteLine();
             Console.WriteLine(
