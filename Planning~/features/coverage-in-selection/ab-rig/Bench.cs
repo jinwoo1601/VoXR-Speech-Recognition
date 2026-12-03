@@ -1,8 +1,8 @@
 // ============================================================================
-// Purpose:  The rig's --bench verbs: the hook set from a module initializer, verb dispatch, the metric toy checks, the speech-truth check, the fast, paced and conditioned runs, the matched-chunk check, the condition verbs' dispatch, paced under one condition, the voice verbs' dispatch, run's voice block
+// Purpose:  The rig's --bench verbs: the hook set from a module initializer, verb dispatch, the metric toy checks (the A/B's statistics and stop rule among them), the speech-truth check, the fast, paced and conditioned runs, the matched-chunk check, the condition verbs' dispatch, paced under one condition, the voice verbs' dispatch, run's voice block, the cases.json every run writes beside its report, the ab verb's dispatch
 // Layer:    Planning.AbRig
 // Owns:     Bench (internal static class), Bench.Prelude (sealed class)
-// Depends:  Program, BenchConditions, BenchCurves, BenchMetrics, BenchPaced, BenchReport, BenchVoices, Joined, JoinedInput, JoinedRecogniser, JoinedScorer, VoxrSlotDefinition, VoxrCommandDefinition, VoxrWavReader
+// Depends:  Program, BenchAb, BenchConditions, BenchCurves, BenchMetrics, BenchPaced, BenchReport, BenchVoices, Joined, JoinedInput, JoinedRecogniser, JoinedReport, JoinedScorer, VoxrSlotDefinition, VoxrCommandDefinition, VoxrWavReader
 // ============================================================================
 using System;
 using System.Collections.Generic;
@@ -121,6 +121,8 @@ namespace AbRig
                         throw new JoinedInput.Stop(2, "usage: --bench voice-check");
                     return BenchVoices.Check();
                 }
+                if (verb == "ab")
+                    return BenchAb.Run(args);
                 if (verb == "voice")
                 {
                     bool crossed =
@@ -367,6 +369,9 @@ namespace AbRig
             reading = reportPath;
             if (File.Exists(reportPath))
                 File.Delete(reportPath);
+            string casesPath = Path.Combine(Path.GetDirectoryName(reportPath), "cases.json");
+            if (File.Exists(casesPath))
+                File.Delete(casesPath);
             Prelude prelude = FastPrelude(
                 dumpPath,
                 matchedPath == null ? null : 0,
@@ -506,23 +511,24 @@ namespace AbRig
                 conditioned = BenchCurves.Section(curves, fast, entries);
             }
 
-            BenchReport.Paced section =
-                matchedPath == null
-                    ? null
-                    : BenchPaced.Assemble(
-                        curves == null ? manifest : curves.Manifest,
-                        curves == null ? dumpByCase : condByCase,
-                        matchedByCase,
-                        pacedByCase,
-                        curves == null ? outcomes : entries.ConvertAll(e => e.S),
-                        pin,
-                        slots,
-                        commands,
-                        t,
-                        pace,
-                        matchedExit,
-                        pacedExit
-                    );
+            BenchReport.Paced section = null;
+            Dictionary<string, BenchAb.Paced> timing = null;
+            if (matchedPath != null)
+                section = BenchPaced.Assemble(
+                    curves == null ? manifest : curves.Manifest,
+                    curves == null ? dumpByCase : condByCase,
+                    matchedByCase,
+                    pacedByCase,
+                    curves == null ? outcomes : entries.ConvertAll(e => e.S),
+                    pin,
+                    slots,
+                    commands,
+                    t,
+                    pace,
+                    matchedExit,
+                    pacedExit,
+                    out timing
+                );
             if (section != null && curves != null)
                 section.Condition = curves.Condition;
             var header = new BenchReport.Header
@@ -543,10 +549,10 @@ namespace AbRig
                 EndPassed = endPassed,
                 Cases = dump.Cases.Count,
             };
+            List<BenchVoices.Result> voiceResults =
+                voices == null ? null : BenchVoices.Score(voices, pin, slots, commands, t);
             BenchReport.Voiced voiced =
-                voices == null
-                    ? null
-                    : BenchVoices.Section(voices, BenchVoices.Score(voices, pin, slots, commands, t));
+                voices == null ? null : BenchVoices.Section(voices, voiceResults);
             string text = BenchReport.Build(
                 header,
                 rows,
@@ -556,9 +562,71 @@ namespace AbRig
                 conditioned,
                 voiced
             );
+
+            var clips = new List<BenchAb.Clip>();
+            foreach (BenchCurves.Entry e in fast)
+                clips.Add(Clip(e, null, curves == null ? timing : null, t));
+            foreach (BenchCurves.Entry e in entries ?? new List<BenchCurves.Entry>())
+                clips.Add(Clip(e, null, timing, t));
+            foreach (BenchVoices.Result v in voiceResults ?? new List<BenchVoices.Result>())
+            {
+                var parts = new List<BenchVoices.Part> { v.Clean };
+                foreach (BenchConditions.Step step in voices.Steps)
+                    parts.Add(v.Crossed[step.Id]);
+                foreach (BenchVoices.Part part in parts)
+                {
+                    foreach (BenchCurves.Entry e in part.Positives)
+                        clips.Add(Clip(e, v.Id, null, t));
+                    foreach (BenchCurves.Entry e in part.Negatives)
+                        clips.Add(Clip(e, v.Id, null, t));
+                }
+            }
+            var run = new BenchAb.RunHeader(
+                stagedFrom,
+                profile ?? "Automatic",
+                mode ?? "Continuous",
+                dump.Gain,
+                dump.Libvosk,
+                dump.ModelConf == null ? null : JoinedReport.ConfSha12(dump.ModelConf),
+                dump.Grammar,
+                tickRate,
+                config,
+                matchedPath != null,
+                matchedPath == null ? null : pace,
+                curves?.Condition,
+                curves?.Seed.ToString(CultureInfo.InvariantCulture),
+                voices?.Named.ToArray(),
+                voices?.Status,
+                curves != null || voices != null
+            );
+
             reading = reportPath;
             BenchReport.Write(reportPath, text);
+            reading = casesPath;
+            BenchAb.WriteCases(casesPath, run, clips);
             return 0;
+        }
+
+        static BenchAb.Clip Clip(
+            BenchCurves.Entry e,
+            string voice,
+            Dictionary<string, BenchAb.Paced> timing,
+            long t
+        )
+        {
+            BenchAb.Paced paced = null;
+            timing?.TryGetValue(e.C.Name, out paced);
+            return new BenchAb.Clip(
+                e.Condition,
+                voice,
+                e.C.Name,
+                e.Source,
+                e.C.Category,
+                e.S.Class,
+                BenchCurves.Fires(e.S),
+                Audio(e.C, e.D, e.S, t),
+                paced
+            );
         }
 
         internal static Prelude FastPrelude(
@@ -833,8 +901,35 @@ namespace AbRig
         internal static long? FireFrame(JoinedScorer.Outcome s, long t) =>
             s.FireTimes.Length > 0 ? (long)Math.Round(s.FireTimes[0] * t) : (long?)null;
 
+        internal static double FrameSeconds(long k, long e, long r, long t) =>
+            BenchReport.Seconds(k * r - t * e, t * r);
+
         internal static string FrameOffset(long k, long e, long r, long t) =>
-            BenchReport.Offset(k * r - t * e, t * r);
+            BenchReport.Shown(FrameSeconds(k, e, r, t));
+
+        internal static BenchAb.Stages Audio(
+            JoinedInput.ManifestCase c,
+            JoinedInput.DumpCase d,
+            JoinedScorer.Outcome s,
+            long t
+        )
+        {
+            if (c.Speech.Length == 0)
+                return default;
+            long e = c.Speech[^1].End;
+            long r = d.SampleRate;
+            var selected = Selected(d);
+            long? k = FireFrame(s, t);
+            return new BenchAb.Stages(
+                selected.FirstPartial == null
+                    ? null
+                    : BenchReport.Seconds(selected.FirstPartial.Consumed.Value - e, r),
+                selected.Finals.Count == 0
+                    ? null
+                    : BenchReport.Seconds(selected.Finals[^1].Result.Consumed.Value - e, r),
+                k.HasValue ? FrameSeconds(k.Value, e, r, t) : null
+            );
+        }
 
         internal static void Expect(string where, string what, string actual, string expected)
         {
@@ -1290,6 +1385,29 @@ namespace AbRig
                     "Speed 1.0 | 1.0000 (n=1 phrases, 1 cases) | 0.0000 (n=1 phrases, 1 cases) | 2.0000 (n=1 phrases, 1 cases) | 0 — set too easy (fires 0, cases 1, 2.0 s) | 2.0000 (fires 2, cases 1, 2.0 s) | 3600.0000 (fires 2, cases 1, 2.0 s)"
                 );
             }
+
+            var even = new BenchAb.Flips(52, 50, 50, 0, 0);
+            var fires = new BenchAb.FalseFires(1, 1, 20, null);
+            var p90 = new BenchAb.CommandP90(0.3, 0.3, 40);
+            string Verdict(BenchAb.Flips f, BenchAb.FalseFires n, BenchAb.CommandP90 c) =>
+                string.Join(
+                    " | ",
+                    BenchAb.Verdict(new List<BenchAb.Summary> { new BenchAb.Summary(new BenchAb.Block("clean", null), f, n, c) })
+                );
+            string P(int b, int c) => BenchAb.McNemar(b, c).ToString("R", CultureInfo.InvariantCulture);
+            Expect("68", "A1 McNemar b=5, c=0: p, no stop", P(5, 0) + " | " + Verdict(new BenchAb.Flips(52, 52, 47, 5, 0), fires, p90), "0.0625 | verdict: no regression found");
+            Expect("69", "A1 McNemar b=6, c=0: p, a stop", P(6, 0) + " | " + Verdict(new BenchAb.Flips(52, 52, 46, 6, 0), fires, p90), "0.03125 | verdict: STOP — (a) McNemar, B wrong where A is right (condition clean, TTS fixtures): b = 6, c = 0, n = 6 discordant of 52 cases, p = 0.03125");
+            Expect("70", "A1 McNemar b+c=5: too few to test", new BenchAb.Flips(52, 50, 49, 3, 2).Text, "b = 3, c = 2, n = 5 discordant of 52 cases: too few discordant cases to test (n < 6)");
+            var ranked = BenchAb.Percentiles(new[] { 0.3, -0.1, 0.5, 0.2, 0.9, 0.4, 0.1, 0.8, 0.6, 0.7 });
+            var ranked5 = BenchAb.Percentiles(new[] { 15.0, 20, 35, 40, 50 });
+            string Ranks((double? P50, double? P90, double? P99, int N) r) =>
+                string.Join(" ", Array.ConvertAll(new[] { r.P50, r.P90, r.P99 }, v => v.Value.ToString("R", CultureInfo.InvariantCulture))) + " (n=" + r.N + ")";
+            Expect("71", "A1 nearest-rank p50/p90/p99", Ranks(ranked) + " | " + Ranks(ranked5), "0.4 0.8 0.9 (n=10) | 35 50 50 (n=5)");
+            Expect("72", "A1 guardrail (a) alone: STOP, its reason", Verdict(new BenchAb.Flips(52, 51, 44, 8, 1), fires, p90), "verdict: STOP — (a) McNemar, B wrong where A is right (condition clean, TTS fixtures): b = 8, c = 1, n = 9 discordant of 52 cases, p = 0.0390625");
+            Expect("73", "A1 guardrail (b) alone: STOP, its reason", Verdict(even, new BenchAb.FalseFires(1, 2, 20, null), p90), "verdict: STOP — (b) false fires on the negative set, B more than A (condition clean, TTS fixtures): A fires 1, B fires 2 (n = 20 negative cases each)");
+            Expect("74", "A1 guardrail (c) alone: STOP, its reason", Verdict(even, fires, new BenchAb.CommandP90(0.3, 0.311, 40)), "verdict: STOP — (c) p90 audio-time command event, B later than A (condition clean, TTS fixtures): A +0.300 s, B +0.311 s (n = 40 cases firing in both arms)");
+            Expect("75", "A1 no guardrail: no regression found", Verdict(even, fires, p90), "verdict: no regression found");
+            Expect("76", "A1 c > b significant: no gain claimed", Verdict(new BenchAb.Flips(52, 46, 52, 0, 6), fires, p90), "verdict: no regression found | note: in condition clean, TTS fixtures, c > b with p < 0.05 (b = 0, c = 6, n = 6 discordant of 52 cases, p = 0.03125); the flips are shown in that block below, and a TTS result never proves a gain (adr-0008)");
 
             Console.WriteLine();
             Console.WriteLine(
