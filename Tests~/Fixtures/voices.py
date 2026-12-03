@@ -56,13 +56,16 @@ def pick(spec):
     return [vid for vid in IDS if vid in named]
 
 
-def voiced_set():
+def pause(case):
+    return case.get("category") in ("pause-lead", "ladder")
+
+
+def voiced_set(pauses=False):
     corpus = json.loads((HERE / "audio" / "manifest.json").read_text(encoding="utf-8"))
     negatives = json.loads(
         (HERE / "audio" / "negatives" / "manifest.json").read_text(encoding="utf-8"))
     positives = [c for c in corpus["cases"]
-                 if c.get("category") not in ("pause-lead", "ladder")
-                 and (c.get("phrase") or c.get("segments"))]
+                 if (pauses or not pause(c)) and (c.get("phrase") or c.get("segments"))]
     return positives, negatives["cases"]
 
 
@@ -113,7 +116,8 @@ def refusals(code, convert, cases):
 
 
 def clip(case, path, spans):
-    entry = {k: case[k] for k in ("file", "phrase", "segments", "gapSeconds", "peak", "respell")
+    entry = {k: case[k] for k in ("file", "phrase", "segments", "gapSeconds", "peak", "respell",
+                                  "leadSilenceSeconds", "noiseFloorDbfs")
              if k in case}
     entry["speech"] = [{"start": s, "end": e} for s, e in spans]
     entry["realizedPeak"] = round(max(abs(v) for v in generate.read_pcm(path)) / 32767, 6)
@@ -187,7 +191,8 @@ def render(vid, cases, speak, root, head):
             else:
                 sys.exit(f"voices: {vid}: {name}: speed-stage truth unstable in {ATTEMPTS} syntheses")
             clips.append(clip(case, partial / name, spans))
-        text = json.dumps(dict(head, clips=clips), indent=2, ensure_ascii=False) + "\n"
+        held = {"pauses": True} if any(pause(c) for c in cases) else {}
+        text = json.dumps(dict(head, **held, clips=clips), indent=2, ensure_ascii=False) + "\n"
         (partial / "voice.json").write_bytes(text.encode("utf-8"))
     except SystemExit:
         shutil.rmtree(partial, ignore_errors=True)
@@ -287,6 +292,8 @@ def self_check(live):
     L = int(generate.LEAD_SILENCE_S * generate.TARGET_RATE)
     G = len(generate.silence(0.7))
     positives, negatives = voiced_set()
+    paused, _ = voiced_set(pauses=True)
+    corpus = json.loads((HERE / "audio" / "manifest.json").read_text(encoding="utf-8"))["cases"]
     toys = [
         ("unspoken open", lambda: unspoken([("open", "ˈOpən")]), []),
         ("unspoken None", lambda: unspoken([("zorblax", None)]), ["zorblax"]),
@@ -309,6 +316,12 @@ def self_check(live):
          lambda: (len(positives), len(negatives),
                   len({stem(c) for c in positives + negatives})),
          (15, 16, 31)),
+        ("voiced set with the pauses",
+         lambda: (len(paused), len(negatives), len({stem(c) for c in paused + negatives})),
+         (51, 16, 67)),
+        ("voiced set with the pauses keeps manifest order",
+         lambda: [stem(c) for c in paused],
+         [stem(c) for c in corpus if c.get("phrase") or c.get("segments")]),
         ("gate after the last sample at the floor",
          lambda: gated({}, np.array([0, 0.5, 0.009, 0.01, 0.009, 0.005])).tolist(),
          [0, 0.5, 0.009, 0.01, 0, 0]),
@@ -364,6 +377,7 @@ def main():
     ap = argparse.ArgumentParser(description="Render the bench's voiced set into the add-on cache.")
     ap.add_argument("--self-check", action="store_true")
     ap.add_argument("--live", action="store_true")
+    ap.add_argument("--pauses", action="store_true")
     ap.add_argument("--engine", choices=["kokoro", "piper"])
     ap.add_argument("--root")
     ap.add_argument("--voices", default="all")
@@ -373,7 +387,7 @@ def main():
     args = ap.parse_args()
 
     if args.self_check:
-        if args.engine or args.root:
+        if args.engine or args.root or args.pauses:
             ap.error("--self-check takes only --live")
         sys.exit(self_check(args.live))
     if args.live:
@@ -388,7 +402,7 @@ def main():
         ids = pick(args.voices)
     except ValueError as refusal:
         stop(str(refusal))
-    positives, negatives = voiced_set()
+    positives, negatives = voiced_set(args.pauses)
     if args.engine == "kokoro":
         render_kokoro(ids, positives + negatives, Path(args.root), Path(args.model_dir))
     else:

@@ -96,6 +96,8 @@ namespace AbRig
             internal string Phrase;
             internal string[] Segments;
             internal (long Start, long End)[] Speech;
+
+            internal bool Pause => Category == "pause-lead" || Category == "ladder";
         }
 
         internal sealed class Manifest

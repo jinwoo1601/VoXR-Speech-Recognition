@@ -125,10 +125,16 @@ namespace AbRig
                     return BenchAb.Run(args);
                 if (verb == "voice")
                 {
-                    bool crossed =
-                        args.Length == 24 && args[20] == "--condition" && args[22] == "--seed";
+                    bool pauses = args[^1] == "--voice-pauses";
+                    int given = pauses ? args.Length - 1 : args.Length;
+                    bool crossed = given == 24 && args[20] == "--condition" && args[22] == "--seed";
+                    if (pauses && crossed)
+                        throw new JoinedInput.Stop(
+                            2,
+                            "voices: --voice-pauses with --condition: the pause cases are clean only, as in a conditioned run"
+                        );
                     if (
-                        (args.Length != 20 && !crossed)
+                        (given != 20 && !crossed)
                         || args[2] != "--dump"
                         || args[4] != "--manifest"
                         || args[6] != "--pin"
@@ -141,7 +147,7 @@ namespace AbRig
                     )
                         throw new JoinedInput.Stop(
                             2,
-                            "usage: --bench voice --dump <dump.jsonl> --manifest <manifest.json> --pin <expectations.json> --fixtures-root <dir> --harness-pin <pin.json> --out <dir> --voices all|<id>[,<id>...] --negatives <manifest.json> --audio-root <dir> [--condition <name> --seed <n>]"
+                            "usage: --bench voice --dump <dump.jsonl> --manifest <manifest.json> --pin <expectations.json> --fixtures-root <dir> --harness-pin <pin.json> --out <dir> --voices all|<id>[,<id>...] --negatives <manifest.json> --audio-root <dir> [--condition <name> --seed <n> | --voice-pauses]"
                         );
                     return BenchVoices.Voice(
                         args[3],
@@ -154,7 +160,8 @@ namespace AbRig
                         args[17],
                         args[19],
                         crossed ? args[21] : null,
-                        crossed ? args[23] : null
+                        crossed ? args[23] : null,
+                        pauses
                     );
                 }
                 BenchVoices.Inputs voices = null;
