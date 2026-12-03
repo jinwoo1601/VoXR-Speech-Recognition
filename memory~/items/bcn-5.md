@@ -2,7 +2,7 @@
 slug: bcn-5
 kind: deferral
 route: light-lane
-status: open
+status: taken bench-tidy
 checked: 2026-11-10
 raised: 2026-11-10; the 1.x STATUS ## Deferred row BCN-5, moved by migrate
 title: bench-conditions: the RT60 stop text uses an en dash (`0.2–0.5 s`, BenchConditions.cs :392, :1351) in console output;...

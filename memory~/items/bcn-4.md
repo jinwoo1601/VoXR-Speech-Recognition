@@ -2,7 +2,7 @@
 slug: bcn-4
 kind: deferral
 route: light-lane
-status: open
+status: taken bench-tidy
 checked: 2026-11-10
 raised: 2026-11-10; the 1.x STATUS ## Deferred row BCN-4, moved by migrate
 title: bench-conditions D5: under a condition the report's `- Mode: paced` and `Paced harness exits` lines (BenchReport.cs :...

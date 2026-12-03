@@ -2,7 +2,7 @@
 slug: bfr-1
 kind: deferral
 route: light-lane
-status: open
+status: taken bench-tidy
 checked: 2026-11-09
 raised: 2026-11-09; the 1.x STATUS ## Deferred row BFR-1, moved by migrate
 title: bench-fast-replay: `generate.py` regeneration runs `write_truth` after the WAV loop (:264), unverified: nothing was r...
