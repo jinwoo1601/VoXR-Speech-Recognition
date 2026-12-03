@@ -1,5 +1,5 @@
 // ============================================================================
-// Purpose:  The bench's report: fast mode's header and per-case rows, and a paced run's section, and a conditioned run's header lines and sections, built into one deterministic markdown text, written and printed, the paced section under one condition, and a voiced run's header lines and a section per voice
+// Purpose:  The bench's report: an offset's seconds and their shown form, fast mode's header and per-case rows, and a paced run's section, and a conditioned run's header lines and sections, built into one deterministic markdown text, written and printed, the paced section under one condition, and a voiced run's header lines and a section per voice
 // Layer:    Planning.AbRig
 // Owns:     BenchReport (internal static class), BenchReport.Header (internal sealed class), BenchReport.Case (internal sealed class), BenchReport.Paced (internal sealed class), BenchReport.Conditioned (internal sealed class), BenchReport.Voiced (internal sealed class)
 // Depends:  BenchMetrics, Joined, JoinedReport, JoinedScorer
@@ -100,8 +100,12 @@ namespace AbRig
                 new List<(string Id, string Intro, List<(string Title, string[] Header, List<string[]> Rows)> Tables)>();
         }
 
-        internal static string Offset(long n, long d) =>
-            ((double)n / d).ToString("+0.000;-0.000;0.000", CultureInfo.InvariantCulture);
+        internal static double Seconds(long n, long d) => (double)n / d;
+
+        internal static string Shown(double seconds) =>
+            seconds.ToString("+0.000;-0.000;0.000", CultureInfo.InvariantCulture);
+
+        internal static string Offset(long n, long d) => Shown(Seconds(n, d));
 
         static string Int(long value) => value.ToString(CultureInfo.InvariantCulture);
 

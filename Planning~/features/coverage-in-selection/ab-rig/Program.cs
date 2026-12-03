@@ -149,7 +149,7 @@ namespace AbRig
             return result;
         }
 
-        static readonly string[] BenchVerbs = { "metrics-check", "truth-check", "run", "matched-check", "condition", "condition-check", "voice", "voice-check" };
+        static readonly string[] BenchVerbs = { "metrics-check", "truth-check", "run", "matched-check", "condition", "condition-check", "voice", "voice-check", "ab" };
 
         internal static Func<
             string[],
@@ -242,7 +242,7 @@ namespace AbRig
             // less than the delta: same grammar, same utterance list, same iteration count.
             //
             // Bare --bench only: a bench verb after it (BenchVerbs: metrics-check, truth-check,
-            // run, matched-check, condition, condition-check, voice, voice-check) is dispatched
+            // run, matched-check, condition, condition-check, voice, voice-check, ab) is dispatched
             // above, to Bench's hook.
             if (Array.IndexOf(args, "--bench") >= 0)
             {
