@@ -951,7 +951,7 @@ namespace AbRig
                 BenchReport.Case r = e.Row;
                 latency.Add(new[] { r.Name, Category(r), r.FirstPartial, r.Finals, r.CommandEvent });
                 accuracy.Add(
-                    new[] { r.Name, Category(r), r.Class, Int(r.FinalCount), Int(r.ExtraFires), r.Pending, r.Wer }
+                    new[] { r.Name, Category(r), r.Class, Int(r.FinalCount), Int(r.ExtraFires), r.Fired, r.Pending, r.Wer }
                 );
             }
 
@@ -1015,7 +1015,7 @@ namespace AbRig
             var tables = new List<(string Title, string[] Header, List<string[]> Rows)>
             {
                 (voice.Id + " — latency", new[] { "Clip", "Category", "First partial", "Finals", "Command event" }, latency),
-                (voice.Id + " — accuracy", new[] { "Clip", "Category", "Class", "Finals", "Extra fires", "Pending", "WER" }, accuracy),
+                (voice.Id + " — accuracy", new[] { "Clip", "Category", "Class", "Finals", "Extra fires", "Fired", "Pending", "WER" }, accuracy),
                 (voice.Id + " — totals over its positives", new[] { "Total", "Value" }, totals),
                 (voice.Id + " — negative set", new[] { "Group", "False fires per case", "False fires per hour" }, negatives),
             };
@@ -1415,7 +1415,7 @@ namespace AbRig
                 voice30.Crossed[step35].Negatives.Add(n35);
                 x30.Steps = BenchConditions.Steps(step35, false);
                 var tables35 = Section(x30, new List<Result> { voice30 }).Voices[0].Tables;
-                Bench.Expect("35", "Section crossed: a curve and its negatives per speed", string.Join(" | ", tables35.ConvertAll(t => t.Title + " " + string.Join(",", t.Header))), "af_heart — latency Clip,Category,First partial,Finals,Command event | af_heart — accuracy Clip,Category,Class,Finals,Extra fires,Pending,WER | af_heart — totals over its positives Total,Value | af_heart — negative set Group,False fires per case,False fires per hour | af_heart — Speed 1.0 Metric,clean,s1.0-snr20 | af_heart — Speed 1.0 negatives Group,Rate,clean,s1.0-snr20");
+                Bench.Expect("35", "Section crossed: a curve and its negatives per speed", string.Join(" | ", tables35.ConvertAll(t => t.Title + " " + string.Join(",", t.Header))), "af_heart — latency Clip,Category,First partial,Finals,Command event | af_heart — accuracy Clip,Category,Class,Finals,Extra fires,Fired,Pending,WER | af_heart — totals over its positives Total,Value | af_heart — negative set Group,False fires per case,False fires per hour | af_heart — Speed 1.0 Metric,clean,s1.0-snr20 | af_heart — Speed 1.0 negatives Group,Rate,clean,s1.0-snr20");
                 var curve35 = tables35[4].Rows;
                 var negative35 = tables35[5].Rows;
                 Bench.Expect("36", "Section crossed: the clean column is the voice's clean clips", string.Join(" | ", curve35[0][1], curve35[0][2], curve35[6][1], curve35[6][2]), "0.5000 (n=2 phrases, 2 cases) | 0.0000 (n=1 phrases, 1 cases) | 1.0000 (n=2 phrases, 2 cases) | 1.0000 (n=1 phrases, 1 cases)");

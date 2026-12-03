@@ -41,6 +41,7 @@ namespace AbRig
             internal VoxrCommand Primary; // the fire; default when !HasPrimary
             internal double? SlotCredit; // matched / expected; null = "n/a" (none expected)
             internal int ExtraFires;
+            internal VoxrCommand[] Fired = Array.Empty<VoxrCommand>(); // every fire in order: [0] the fire, the rest the extra fires
             internal int FinalCount;
 
             // The recogniser layer's (feat-joined-rig-recogniser, *Timing measures*, *Trace*):
@@ -79,6 +80,7 @@ namespace AbRig
             {
                 HasPrimary = pool.Count > 0,
                 ExtraFires = Math.Max(0, pool.Count - 1),
+                Fired = pool.ToArray(),
                 FinalCount = dumped.Finals.Count,
             };
             if (o.HasPrimary)
