@@ -355,12 +355,15 @@ namespace AbRig
                 Unmeasured != null
                     ? "not measured (" + Unmeasured + ")"
                     : "A fires "
-                        + Int(A)
+                        + Count(A)
                         + ", B fires "
-                        + Int(B)
+                        + Count(B)
                         + " (n = "
                         + Int(Cases)
                         + " negative cases each)";
+
+            // adr-0007: zero on the stand-in set reads as a set too easy, not as zero.
+            static string Count(int fires) => fires == 0 ? "0 — set too easy" : Int(fires);
         }
 
         internal sealed record CommandP90(double? A, double? B, int N)
