@@ -1280,7 +1280,7 @@ namespace AbRig
             AddOns a = AddOnsAt(audioRoot);
             var cases = new List<JoinedInput.ManifestCase>();
             foreach (JoinedInput.ManifestCase c in prelude.Manifest.Cases)
-                if (c.Category != "pause-lead" && c.Category != "ladder")
+                if (!c.Pause)
                     cases.Add(c);
             Console.Out.WriteLine(
                 "condition: "
