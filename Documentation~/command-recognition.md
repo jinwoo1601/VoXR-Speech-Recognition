@@ -63,7 +63,7 @@ Each stage is configurable. The most common tuning points are `bufferWindow` (ho
 
 Four terms recur throughout this guide:
 
-- **Flush** -- the moment the utterance buffer hands its merged transcript to the parser: at the end of `bufferWindow`, or early via eager flush or a push-to-talk release.
+- **Flush** -- the moment the utterance buffer hands its merged transcript to the parser: at the end of `bufferWindow` (later while [speech is in progress](#speech-in-progress-a-tail-already-being-spoken)), or early via eager flush or a push-to-talk release.
 - **Pending** -- a command held waiting for follow-up speech: missing slots, a confirmation, or a disambiguation answer. See [Pending Commands](#pending-commands).
 - **Eager flush** -- the opt-in that fires a complete, unambiguous, unextendable command before the window closes. See [Eager flush](#eager-flush-low-latency-complete-commands).
 - **Sibling tie** -- two patterns of *different* intents that differ at exactly one required word, so dropping that word leaves them indistinguishable. See [Authoring hazards](#do-not-separate-two-commands-by-a-single-word).
@@ -288,9 +288,21 @@ If the speaker says "launch missiles" *pause* "target hotel one" and both result
 
 **Tuning:** The default is 0.5s (tuned for typical PC latency). Quest 3 VOSK latency adds ~0.5--1.0s to inter-result gaps, so the default is usually too short on device — 2.0s is more reliable. Don't exceed ~2.5--3.0s or unrelated utterances may merge ("cross-command bleed").
 
+### Speech in progress (a tail already being spoken)
+
+The window runs from the buffer's last *final* result, but VOSK finalises a phrase well after the speaker starts it. So the buffer also listens to partial results. While it holds at least one final, a non-empty partial that arrives after the last final marks **speech in progress**, and the buffer does not flush on its timer: neither the full `bufferWindow` nor the [prefix hold](#prefix-hold-shortening-the-ambiguous-wait).
+
+- **The next final ends it**, empty or not. A non-empty final joins the buffer and is judged as usual: eager commit, prefix hold, or window. An empty final lets the buffer flush as soon as its timer allows.
+- **It is bounded.** If no final follows, speech in progress ends `bufferWindow` after the last non-empty partial, and the buffer flushes then. The buffer always flushes in bounded time.
+- **Empty partials change nothing.** VOSK reports silence as empty partials; they neither start nor extend the wait. A partial while the buffer is empty starts nothing. A partial VOSK reports as `[unk]` (noise, or sound outside the grammar) is not empty, so it does count as speech.
+- **It applies to every buffered path**: the plain window, the eager prefix hold, and the timer path while a command is pending.
+- **Explicit flushes are unchanged.** `FlushPendingBuffer()` (push-to-talk release) and disabling the component flush at once, speech in progress or not. With `bufferWindow` at `0` there is no buffer and partials are ignored.
+
+It is fixed behaviour, with no Inspector toggle, and it holds in the Editor and in player builds alike. The cost is that speech starting inside the hold or window now joins the buffered command, wanted or not. See [Known Limitations](../KNOWN_LIMITATIONS.md#speech-that-starts-inside-the-hold-or-window-joins-the-buffered-command) ([#207](https://github.com/jinwoo1601/VoXR-Speech-Recognition/issues/207)).
+
 ### Eager flush (low-latency complete commands)
 
-By default the buffer is purely time-driven: every command -- complete or not -- waits the full `bufferWindow` before firing. Enable **Eager Flush On Complete Match** in the Inspector to fire a command the instant the buffered speech forms a complete match that *cannot* be extended or completed by more words:
+By default the buffer is driven by its timer alone, apart from [speech in progress](#speech-in-progress-a-tail-already-being-spoken): every command -- complete or not -- waits the full `bufferWindow` before firing. Enable **Eager Flush On Complete Match** in the Inspector to fire a command the instant the buffered speech forms a complete match that *cannot* be extended or completed by more words:
 
 - **Complete and unambiguous** -> fires immediately, with zero buffer latency.
 - **A prefix of a longer command**, or a **trailing slot that could still grow** (a multi-word enumerated value such as `"red"` -> `"red dragon"`, or a variable-length number sequence) -> keeps waiting the full window, so split commands are still recovered. "Prefix" is judged against slot vocabularies, not just pattern shape: a lone `{burn_level}` is *not* a prefix of `decelerate {burn_level}`, because no value of the slot begins with "decelerate".
@@ -302,7 +314,7 @@ By default the buffer is purely time-driven: every command -- complete or not --
 - **Out-of-grammar preamble** (a station address such as "Helm, ...", reported by VOSK as `[unk]`) is skipped, so an addressed command commits as fast as the bare one. Only a *leading* run is skipped: anything left over at the end -- recognised or `[unk]` -- is treated as an in-progress tail and keeps waiting, as does a leading word VOSK did resolve.
 - **While a command is pending, the eager path is skipped entirely.** Confirmations, slot-fills, and disambiguation answers always wait the full `bufferWindow` -- `prefixHoldSeconds` does not shorten them either. Push-to-talk's release flush is the way to give follow-up speech a deterministic endpoint.
 
-The feature is off by default; leaving it off preserves the exact time-only behaviour above. Each command's eligibility is computed once when commands are configured, so the per-utterance cost is one speculative parse of the buffer per VOSK result, not per command.
+The feature is off by default; leaving it off keeps the timer-only behaviour above. Each command's eligibility is computed once when commands are configured, so the per-utterance cost is one speculative parse of the buffer per VOSK result, not per command.
 
 **Grammars past the analysis limit.** Deciding eligibility means expanding a pattern's optional elements, which is exponential (2^optionals), so a pattern carrying more than 12 of them is refused rather than partially analysed -- and since a partially analysed set could commit the wrong command, the refusal covers the whole command set. Nothing in it then commits early; every complete match is *held* instead, so it waits `prefixHoldSeconds` where that is set and the full `bufferWindow` where it is not. The parser names the offending pattern, its intent, and its optional count in a warning at construction, so the condition surfaces when the grammar is authored rather than mid-session.
 
@@ -318,15 +330,16 @@ Eager Flush On Complete Match    [x]
 Prefix Hold Seconds              0.6    // held matches wait 0.6s, not 2.0s
 ```
 
-With `["fire"]` and `["fire", "at", "{target}"]` registered, "fire" alone now fires ~0.6s after the speaker stops instead of ~2.0s, while "fire at hotel one" still parses as the longer command -- the continuation lands well inside 0.6s.
+With `["fire"]` and `["fire", "at", "{target}"]` registered, "fire" alone now fires ~0.6s after its final result arrives instead of ~2.0s, provided nothing more is said. If the speaker goes on to say "at hotel one", the partial results for it are [speech in progress](#speech-in-progress-a-tail-already-being-spoken): the buffer waits for that speech's final, at most `bufferWindow` after its last partial, and "fire at hotel one" parses as the longer command. A final later than that comes too late: "fire" has already fired alone.
 
 - Applies **only** to a buffer that already parses as one complete, confident command spanning the whole buffer (bar a leading `[unk]` run). Partial speech mid-split-command and speech that matches nothing keep the full `bufferWindow` — and so does a buffer whose winner was [barred](scoring.md#the-leading-required-miss-bar) for missing its first required element, which the eager gate refuses before it can arm the shortened hold. The barred candidate never fires on either path; what happens at the end of the window depends on the rest of the utterance, which may still yield a command from a later round.
 - A grammar too complex for the eligibility precompute to analyse (above) never commits early, but its complete matches are held like any other, so the hold applies to them too.
 - **Never lengthens** the wait: a value above `bufferWindow` is ignored.
-- Re-evaluated on every VOSK result, so a continuation that does arrive puts the buffer back on the full window for the rest of the utterance.
+- **Speech in progress overrides it.** A held match followed by speech waits for that speech's final, past `prefixHoldSeconds`; the wait is bounded by `bufferWindow` after the last partial.
+- Re-evaluated on every final VOSK result, so a continuation that does arrive puts the buffer back on the full window for the rest of the utterance.
 - Requires `eagerFlushOnCompleteMatch`. Default `0` keeps the full window, i.e. the pre-`prefixHoldSeconds` behaviour.
 
-Tune it against the pause you expect *inside* a command, not between commands: too short and the extended form becomes unspeakable, too long and you are back to paying the full window.
+Tune it against the silence you expect *inside* a command before the continuation's first word is heard, not between commands. Once VOSK reports a partial for the continuation the hold no longer decides. Too short and a slow continuation's first partial arrives after the head has fired; too long and you are back to paying the full window.
 
 > With `prefixHoldSeconds` left at `0`, a command that is *also* a prefix of a longer one is the one case eager flush can't accelerate -- see [Known Limitations](../KNOWN_LIMITATIONS.md). Push-to-talk (`VoxrPushToTalkController.ReleaseTalk` -> `FlushPendingBuffer()`) gives those a deterministic, zero-latency endpoint.
 

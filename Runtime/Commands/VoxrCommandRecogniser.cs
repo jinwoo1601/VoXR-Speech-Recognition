@@ -519,9 +519,7 @@ namespace VoXR.Commands
                 {
                     speechRecogniser.OnModelReady -= HandleModelReady;
                     speechRecogniser.OnResult -= HandleResult;
-#if UNITY_EDITOR
                     speechRecogniser.OnPartialResult -= HandlePartialResult;
-#endif
                 }
 
                 speechRecogniser = value;
@@ -532,9 +530,7 @@ namespace VoXR.Commands
                 {
                     value.OnModelReady += HandleModelReady;
                     value.OnResult += HandleResult;
-#if UNITY_EDITOR
                     value.OnPartialResult += HandlePartialResult;
-#endif
                 }
             }
         }
@@ -612,9 +608,7 @@ namespace VoXR.Commands
 
             speechRecogniser.OnModelReady += HandleModelReady;
             speechRecogniser.OnResult += HandleResult;
-#if UNITY_EDITOR
             speechRecogniser.OnPartialResult += HandlePartialResult;
-#endif
 
             if (!Debug.isDebugBuild && freeSpeechMode)
             {
@@ -630,9 +624,7 @@ namespace VoXR.Commands
 
             speechRecogniser.OnModelReady -= HandleModelReady;
             speechRecogniser.OnResult -= HandleResult;
-#if UNITY_EDITOR
             speechRecogniser.OnPartialResult -= HandlePartialResult;
-#endif
 
             // Suppress deferred grammar rebuild — grammar will be re-evaluated on next enable/configure.
             // CancelPendingIfActive would drain the rebuild, which is unsafe during disable.
@@ -646,7 +638,7 @@ namespace VoXR.Commands
 
         void Update()
         {
-            if (_buffer.IsActive && _buffer.ShouldFlush(Time.time, EffectiveBufferWindow))
+            if (_buffer.IsActive && _buffer.ShouldFlush(Time.time, EffectiveBufferWindow, bufferWindow))
                 FlushBuffer();
 
             if (_pending.HasPending &&
@@ -678,6 +670,8 @@ namespace VoXR.Commands
 
         void HandleResult(VoxrResult result)
         {
+            _buffer.EndSpeech();
+
             if (string.IsNullOrWhiteSpace(result.Text))
                 return;
 
@@ -1919,12 +1913,20 @@ namespace VoXR.Commands
 
 #if UNITY_EDITOR
         internal VoxrPendingCommand? EditorPendingCommand => _pending.Current;
+#endif
 
+        // A non-empty partial after the buffer's last final is speech in progress: the buffer
+        // waits for its final instead of flushing on its timer (issue #207).
         void HandlePartialResult(string text)
         {
+#if UNITY_EDITOR
             LastPartialResult = text;
+#endif
+            if (!string.IsNullOrWhiteSpace(text))
+                _buffer.MarkSpeech(Time.time);
         }
 
+#if UNITY_EDITOR
         VoxrMatchAttempt BuildAttempt(VoxrCommand cmd,
             VoxrCommandParser.ParseDiagnosticEntry[] parseDiag, int index,
             string[] tokens, float[] wordConf,

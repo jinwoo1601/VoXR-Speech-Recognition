@@ -32,6 +32,12 @@ namespace VoXR.Commands
         readonly System.Text.StringBuilder _sb = new System.Text.StringBuilder();
         float _lastResultTime;
 
+        // Speech in progress (issue #207): a non-empty partial heard after the last final, so the
+        // speaker is still talking and the timer must not cut the utterance short. Ends with the
+        // next final, or bufferWindow after the last such partial.
+        bool _speechInProgress;
+        float _lastPartialTime;
+
         internal bool IsActive { get; private set; }
 
         internal void Append(string text, VoxrWord[] words, float currentTime)
@@ -57,8 +63,21 @@ namespace VoXR.Commands
             }
 
             _lastResultTime = currentTime;
+            _speechInProgress = false;
             IsActive = true;
         }
+
+        // A non-empty partial. Starts nothing while the buffer is empty.
+        internal void MarkSpeech(float currentTime)
+        {
+            if (!IsActive)
+                return;
+            _speechInProgress = true;
+            _lastPartialTime = currentTime;
+        }
+
+        // Any final, empty or not.
+        internal void EndSpeech() => _speechInProgress = false;
 
         // Non-empty runs between spaces — the number of tokens this text contributes to the
         // joined utterance. Mirrors VoxrCommandParser.SplitSeparator + RemoveEmptyEntries (space
@@ -156,9 +175,13 @@ namespace VoXR.Commands
             return true;
         }
 
-        internal bool ShouldFlush(float currentTime, float bufferWindow)
+        // window is the wait after the last final (the full window or the prefix hold);
+        // speechWindow bounds speech in progress, measured from its last partial.
+        internal bool ShouldFlush(float currentTime, float window, float speechWindow)
         {
-            return currentTime - _lastResultTime >= bufferWindow;
+            if (_speechInProgress && currentTime - _lastPartialTime < speechWindow)
+                return false;
+            return currentTime - _lastResultTime >= window;
         }
 
         // Joins the buffered results without consuming them. Returns string.Empty (never
@@ -184,6 +207,7 @@ namespace VoXR.Commands
         internal string Flush()
         {
             IsActive = false;
+            _speechInProgress = false;
             string text = PeekText();
             _texts.Clear();
             return text;
@@ -216,6 +240,7 @@ namespace VoXR.Commands
             _texts.Clear();
             _wordCount = 0;
             _confCount = 0;
+            _speechInProgress = false;
             IsActive = false;
         }
     }
