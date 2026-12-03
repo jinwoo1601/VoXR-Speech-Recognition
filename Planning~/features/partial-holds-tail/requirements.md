@@ -1,8 +1,8 @@
 ---
 type: requirements
 work: partial-holds-tail
-status: draft
-locked: <set at G1: the date and the human's word, quoted>
+status: locked
+locked: "2026-12-03, the human: \"Lock it\""
 sources:
   - GitHub issue #207, "Partial results never extend the utterance buffer or prefix hold, so a tail the speaker has already started is cut off" (body and its headset comment of 2026-12-03)
   - "the human's G0 words, 2026-12-03: \"Yes\"" (trail row 2026-12-03T21:40Z, items issue-207)
