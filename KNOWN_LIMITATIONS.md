@@ -1054,8 +1054,8 @@ deliberate trade-offs rather than oversights.
   hold, a stray phrase VOSK finalises as "hotel one target". The buffer waits for
   that phrase and parses "set heading one hotel one target", which scores `0.500`
   (measured with the ab-rig parser replay) against the default `minScore` of `0.6`,
-  so nothing fires. Before #207 the partials were ignored outside the Editor, the
-  hold closed first, and "set heading one" fired alone at `1.000`.
+  so nothing fires. Before #207 the buffer ignored partials, the hold closed
+  first, and "set heading one" fired alone at `1.000`.
 - **Where seen**: by design in #207, the fix for tails cut off by the prefix hold
   or the window.
 - **Root cause**: a non-empty partial after the buffer's last final is speech in
@@ -1065,8 +1065,14 @@ deliberate trade-offs rather than oversights.
   charges the held command for the words of a stray phrase it cannot explain. A
   short held command followed by a stray in-grammar word can fall below `minScore`
   where it used to fire alone. A held command followed by any speech also fires
-  later: when that speech's final arrives, at most `bufferWindow` after its last
-  partial, rather than `prefixHoldSeconds` after the head.
+  later, not `prefixHoldSeconds` after the head. The buffer first waits for that
+  speech's final, at most `bufferWindow` after its last partial. If the joined
+  buffer is then not one complete command, the hold is not re-armed, and the
+  buffer waits a further full `bufferWindow` from that final. A partial VOSK
+  reports as `[unk]` (a cough, noise, out-of-grammar sound) is not empty, so it
+  costs the same. While a command is pending, the same wait can hold a
+  confirmation or follow-up past `pendingTimeout`, and the pending command then
+  times out before its answer is parsed.
 - **Workaround**:
   - Use push-to-talk (`VoxrPushToTalkController`); `ReleaseTalk` calls
     `FlushPendingBuffer()`, which flushes at once whether or not speech is in
