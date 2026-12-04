@@ -16,6 +16,9 @@
 #include <mutex>
 #include <string_view>
 #include <vector>
+#if !defined(_WIN32)
+#include <time.h>
+#endif
 #include "logging.h"
 
 // --- Static global state (singleton bridge) ---
@@ -112,6 +115,19 @@ static std::string_view partial_text(std::string_view json) {
     return json;
 }
 
+// The Android link resolves the C++ runtime against libvosk.so's exports, which
+// lack std::chrono::steady_clock::now, so the timer reads the clock directly there.
+static int64_t now_ns() {
+#if defined(_WIN32)
+    return std::chrono::duration_cast<std::chrono::nanoseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count();
+#else
+    timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return static_cast<int64_t>(ts.tv_sec) * 1000000000 + ts.tv_nsec;
+#endif
+}
+
 static const char* partial_result() {
     if (!g_partial_timing)
         return vosk_recognizer_partial_result(g_recognizer);
@@ -122,10 +138,9 @@ static const char* partial_result() {
     for (int pass = 0; pass < 2; ++pass) {
         const bool on = (pass == 0) == on_first;
         vosk_recognizer_set_partial_words(g_recognizer, on ? 1 : 0);
-        const auto t0 = std::chrono::steady_clock::now();
+        const int64_t t0 = now_ns();
         const char* json = vosk_recognizer_partial_result(g_recognizer);
-        const int64_t ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
-            std::chrono::steady_clock::now() - t0).count();
+        const int64_t ns = now_ns() - t0;
         (on ? timing.on_ns : timing.off_ns) = ns;
         if (on == g_partial_words && json) {
             g_partial_json = json;
