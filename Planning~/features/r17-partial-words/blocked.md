@@ -1,5 +1,24 @@
 # BLOCKED: r17-partial-words, 2026-12-04
 
+## Now, 2026-12-04T09:25Z: ready but for A17
+
+Every criterion but A17 is proven on this branch. The trail's rows from 08:33Z on hold the commands and outputs; landing.md and findings.md summarise them. The independent review gave REVIEW VERDICT: ACCEPT, and the A19 judge gave A19 VERDICT: PASS. The full check is green.
+
+**A17, held: the Quest Human check.** Build the host `D:\Workspace\VoXR TestGround` to the Quest from this tree, with the switch at its default (off). Check that:
+- mic capture recognises commands;
+- OnApplicationPause, on doff and on the system menu, behaves as on main;
+- logcat shows no new bridge error.
+
+The shipped `Runtime/Plugins/Android/arm64-v8a/libvosk-bridge.so` is rebuilt in this branch. Its partial dedupe now keys on the `partial` text, and its timer reads `clock_gettime`. It links the same libraries as before (libc, libdl, liblog, libm, libvosk).
+
+On the human's verdict, the build records it as a `ruling` row, opens the PR, proves its head with the full check, and reports FINISHED. A failure goes back to the human.
+
+The R17 verdict (kill or keep) and T are separate. They are the human's, on findings.md, and do not hold the landing (trail, 2026-12-04T07:16Z).
+
+---
+
+*Ruled 2026-12-04T08:10Z: the human chose option 1 ("1"). The text below is the write-up as it stood at the stop.*
+
 ## Why the build stopped
 
 The locked requirements assume that partial words leave a partial's text alone. §2 In 4 says per-word times and confs "would change that JSON on every decode", so deduping on the text keeps "the sequence of delivered partial texts" the same with the switch on as off. A2, A3 and A11 rest on that. vosk 0.3.45 disproves it.

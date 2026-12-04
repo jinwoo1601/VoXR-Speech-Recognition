@@ -50,12 +50,17 @@ def a2(cases):
             checked += 1
             words = payload.get("partial_result")
             ok = isinstance(words, list) and all(
-                isinstance(w, dict) and {"word", "start", "end", "conf"} <= w.keys() for w in words
+                isinstance(w, dict) and {"word", "start", "end", "conf"} <= w.keys()
+                and all(isinstance(w[k], (int, float)) for k in ("start", "end", "conf"))
+                for w in words
             )
             if not ok or " ".join(w["word"] for w in words) != text:
                 failures += 1
                 print(f"A2 failure: {case}: {json.dumps(payload)[:200]}")
     print(f"A2: {checked} non-empty partials checked, {failures} failures")
+    if checked == 0:
+        print("A2 failure: no non-empty partial to check")
+        return 1
     return failures
 
 
@@ -71,8 +76,11 @@ def a3(off, on):
         a, b = on.get(case, []), off[case]
         off_partials += sum(1 for t in partials(b) if t.strip())
         on_partials += sum(1 for t in partials(a) if t.strip())
-        if partials(a) != partials(b):
-            differing += 1
+        differs = partials(a) != partials(b)
+        differing += differs
+        print(f"A3: clip {case}: partial-text sequences {'differ' if differs else 'equal'}; "
+              f"non-empty partials off {sum(1 for t in partials(b) if t.strip())}, "
+              f"on {sum(1 for t in partials(a) if t.strip())}")
         if finals(a) != finals(b):
             final_differences += 1
             print(f"A3 final difference: {case}: off {finals(b)}, on {finals(a)}")
