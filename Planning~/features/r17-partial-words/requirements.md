@@ -98,3 +98,14 @@ Done also holds kernel rule 4's Done term.
 6. Noted for the lock: the design's backlog row says this work "ends at the human's verdict and T". Per the human's ruling "Everything lands (Recommended)", the verdict is recorded in the trail after the findings and does not gate the landing. Only A17 holds it.
 
 Look-list (not criteria): none.
+
+## Dated note, 2026-12-04T08:10Z: the human's ruling on the BLOCKED
+
+*The human's ruling, quoted in the build session: "1".* It answers `Planning~/features/r17-partial-words/blocked.md`, which found that with partial words on, vosk 0.3.45 takes a partial's text from its lagging lattice, so the delivered partial text changes, not only its JSON. Option 1 was chosen: gate the words-on stream as delivered. The text above is the original, kept word for word. Where it conflicts with this note, this note rules:
+
+- §2 In 4: with the switch on, both paths deliver vosk's words-on partials, deduped on their `partial` text. Their texts may differ from the switch-off stream. `OnPartialResult` gets each delivered partial's text. With the switch off, nothing changes (A1).
+- A3: the A2 script prints, per clip compared, whether the partial-text sequences off and on differ, and the non-empty partials delivered off and on. The findings page gives, per group, the non-empty partials judged with the switch off (that group's switch-off run) against with it on. Every final's text still equals between the two dumps.
+- A5: with the switch on, each non-empty delivered partial carries `partial_result` whose words join to its text, no two consecutive delivered partials share a text, and the `OnPartialResult` texts equal the delivered texts. With it off, the partials carry no `partial_result`. The default is off.
+- A7-A10: the gated and the ungated rows both come from the words-on stream. Each report's header says that the stream is the words-on one and that it lags the words-off one.
+- A11: the ungated truth cells of the switch-off runs of the four groups, the r17-rescore commands run on this tree, equal r17-rescore's findings.
+- A19: beside each gated rate, the page states that the words-on stream lags, with that group's non-empty partial counts off and on.
