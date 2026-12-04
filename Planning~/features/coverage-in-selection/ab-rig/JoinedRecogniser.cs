@@ -1,5 +1,5 @@
 // ============================================================================
-// Purpose:  The recogniser layer's staged world: player loop, frame clock, horizon, error-log guard, the drive-check verb, a case scored and traced, the configuration read
+// Purpose:  The recogniser layer's staged world: player loop, frame clock, horizon, error-log guard, an optional observer of each partial as it is delivered, the drive-check verb, a case scored and traced, the configuration read
 // Layer:    Planning.AbRig
 // Owns:     JoinedRecogniser (internal static class), JoinedRecogniser.Observation (internal sealed class)
 // Depends:  Joined, JoinedInput, JoinedScorer, BridgeNative, VoxrSpeechRecogniser, VoxrCommandRecogniser, VoxrResult, VoxrCommand, VoxrSlotMatch, VoxrSlotDefinition, VoxrCommandDefinition
@@ -96,7 +96,7 @@ namespace AbRig
         }
 
         // A float field of the staged command recogniser, read by name (*Drift watch*).
-        static float ReadFloat(VoxrCommandRecogniser recogniser, string field)
+        internal static float ReadFloat(VoxrCommandRecogniser recogniser, string field)
         {
             FieldInfo f = typeof(VoxrCommandRecogniser).GetField(
                 field,
@@ -116,7 +116,8 @@ namespace AbRig
             IReadOnlyList<(double AudioTime, bool Final, string Payload)> timeline,
             VoxrSlotDefinition[] slots,
             VoxrCommandDefinition[] commands,
-            Action<VoxrCommandRecogniser> setup = null
+            Action<VoxrCommandRecogniser> setup = null,
+            Action<VoxrCommandRecogniser, Observation> partial = null
         )
         {
             Debug.RigErrors.Clear();
@@ -144,7 +145,12 @@ namespace AbRig
             command.isActiveAndEnabled = true;
             // The rig's observers first: a result is traced before any fire it raises synchronously (*Trace*, timeline order).
             speech.OnResult += r => observed.Add(Result(name, true, r.Text, timeline));
-            speech.OnPartialResult += text => observed.Add(Result(name, false, text, timeline));
+            speech.OnPartialResult += text =>
+            {
+                Observation o = Result(name, false, text, timeline);
+                observed.Add(o);
+                partial?.Invoke(command, o);
+            };
             command.OnCommandRecognised += c => observed.Add(Event(name, "fire", c));
             command.OnCommandPending += c => observed.Add(Event(name, "pending", c));
             command.OnCommandConfirmed += c => observed.Add(Event(name, "confirmed", c));
@@ -269,23 +275,7 @@ namespace AbRig
             VoxrCommandDefinition[] commands
         )
         {
-            if (d.SampleRate <= 0)
-                throw new JoinedInput.Stop(
-                    2,
-                    "case \"" + c.Name + "\": `sampleRate` " + d.SampleRate + ", expected > 0"
-                );
-            var timeline = new List<(double AudioTime, bool Final, string Payload)>();
-            foreach (JoinedInput.DumpResult r in d.Results)
-            {
-                if (r.Raw != null)
-                    throw new JoinedInput.Stop(
-                        2,
-                        "case \"" + c.Name + "\": a `raw` result at seq " + r.Seq + ", no payload"
-                    );
-                timeline.Add(((double)r.Consumed.Value / d.SampleRate, r.Final, r.Payload));
-            }
-
-            List<Observation> observed = RunWorld(c.Name, timeline, slots, commands);
+            List<Observation> observed = RunWorld(c.Name, Timeline(c, d), slots, commands);
 
             List<Observation> fires = Events(observed, "fire");
             var o = new JoinedScorer.Outcome
@@ -318,6 +308,30 @@ namespace AbRig
             }
             o.Trace = trace.ToString();
             return o;
+        }
+
+        // A case's dump as a world's timeline: its results in order at `consumed` / `sampleRate`.
+        internal static List<(double AudioTime, bool Final, string Payload)> Timeline(
+            JoinedInput.ManifestCase c,
+            JoinedInput.DumpCase d
+        )
+        {
+            if (d.SampleRate <= 0)
+                throw new JoinedInput.Stop(
+                    2,
+                    "case \"" + c.Name + "\": `sampleRate` " + d.SampleRate + ", expected > 0"
+                );
+            var timeline = new List<(double AudioTime, bool Final, string Payload)>();
+            foreach (JoinedInput.DumpResult r in d.Results)
+            {
+                if (r.Raw != null)
+                    throw new JoinedInput.Stop(
+                        2,
+                        "case \"" + c.Name + "\": a `raw` result at seq " + r.Seq + ", no payload"
+                    );
+                timeline.Add(((double)r.Consumed.Value / d.SampleRate, r.Final, r.Payload));
+            }
+            return timeline;
         }
 
         // The configuration a fresh staged recogniser carries (*Configuration*): every instance

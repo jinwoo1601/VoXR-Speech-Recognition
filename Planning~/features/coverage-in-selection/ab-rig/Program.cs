@@ -149,7 +149,7 @@ namespace AbRig
             return result;
         }
 
-        static readonly string[] BenchVerbs = { "metrics-check", "truth-check", "run", "matched-check", "condition", "condition-check", "voice", "voice-check", "ab" };
+        static readonly string[] BenchVerbs = { "metrics-check", "truth-check", "run", "matched-check", "condition", "condition-check", "voice", "voice-check", "ab", "partial-check" };
 
         internal static Func<
             string[],
