@@ -13,25 +13,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using VoXR.Commands;
-using Clip = (
-    string File,
-    string Source,
-    string Condition,
-    short[] Y,
-    (long Start, long End)[] Speech,
-    double T,
-    int Draws,
-    double Level,
-    double Snr,
-    double Peak,
-    double Rt60,
-    double NoiseRms,
-    string Partner,
-    double Rms,
-    string Response,
-    string Interferer,
-    long Offset
-);
+using Clip = AbRig.BenchConditions.Clip;
 using Source = (AbRig.JoinedInput.ManifestCase C, System.Text.Json.JsonElement Raw);
 using Surveyed = (
     System.Collections.Generic.List<(string Id, System.Text.Json.JsonElement Record)> Present,
@@ -145,10 +127,25 @@ namespace AbRig
             return picked;
         }
 
+        // The tree the rig was staged in: the nearest directory holding .git at or above its working directory.
+        static string TreeRoot()
+        {
+            string root = Directory.GetCurrentDirectory();
+            while (root != null && !Path.Exists(Path.Combine(root, ".git")))
+                root = Path.GetDirectoryName(root);
+            return root;
+        }
+
+        // bench.sh's rule: `.scratch/?*` from the tree's root.
         static void OutCheck(string outDir)
         {
+            string root = TreeRoot();
+            string under = root == null ? null : Path.Combine(root, ".scratch") + Path.DirectorySeparatorChar;
+            string full = Path.GetFullPath(outDir);
             if (
-                Array.IndexOf(Path.GetFullPath(outDir).Split('/', '\\'), ".scratch") < 0
+                under == null
+                || !full.StartsWith(under, StringComparison.OrdinalIgnoreCase)
+                || full.Length == under.Length
                 || Array.IndexOf(outDir.Split('/', '\\'), "..") >= 0
             )
                 throw new JoinedInput.Stop(
@@ -252,7 +249,7 @@ namespace AbRig
             return list;
         }
 
-        static Surveyed Survey(List<string> ids, string audioRoot, List<Source> set, bool pauses)
+        static Surveyed Survey(List<string> ids, string audioRoot, List<Source> set, bool pauses, int conditions)
         {
             var present = new List<(string Id, JsonElement Record)>();
             var missing = new List<(string Id, string Reason)>();
@@ -387,6 +384,7 @@ namespace AbRig
                 }
                 present.Add((id, record));
             }
+            int clean = present.Count * set.Count;
             return (
                 present,
                 missing,
@@ -395,8 +393,16 @@ namespace AbRig
                     + "/"
                     + ids.Count
                     + " named voices present, "
-                    + present.Count * set.Count
-                    + " clips written to voice/"
+                    + (
+                        conditions == 0 || clean == 0
+                            ? clean + " clips written to voice/"
+                            : clean * (1 + conditions)
+                                + " clips written to voice/ ("
+                                + clean
+                                + " clean, "
+                                + clean * conditions
+                                + " conditioned)"
+                    )
             );
         }
 
@@ -633,7 +639,7 @@ namespace AbRig
                 File.ReadAllText(harnessPin, JoinedInput.StrictUtf8),
                 harnessPin
             );
-            Surveyed surveyed = Survey(ids, audioRoot, set, pauses);
+            Surveyed surveyed = Survey(ids, audioRoot, set, pauses, steps == null ? 0 : steps.Count);
             BenchConditions.AddOns a =
                 steps != null && surveyed.Present.Count > 0 ? BenchConditions.AddOnsAt(audioRoot) : null;
             Deliver(outDir, audioRoot, harness, ids, set, surveyed, seed, steps, a);
@@ -739,6 +745,15 @@ namespace AbRig
 
             if (curves != null)
             {
+                if (!File.Exists(x.ConditionsPath))
+                    throw new JoinedInput.Stop(
+                        2,
+                        "run: "
+                            + x.ConditionsPath
+                            + " does not exist, but this run names condition "
+                            + curves.Condition
+                            + ": a stale voice/"
+                    );
                 var crossed = new BenchCurves.Inputs
                 {
                     DumpPath = x.DumpPath,
@@ -892,6 +907,9 @@ namespace AbRig
             record.GetProperty(key).ValueKind == JsonValueKind.Null
                 ? "none"
                 : record.GetProperty(key).GetString();
+
+        static string Engine(JsonElement record) =>
+            Text(record, "engine") == "kokoro" ? "Kokoro-82M" : "stand-in, not Kokoro";
 
         static string Head12(string digest) => digest.Length > 12 ? digest[..12] : digest;
 
@@ -1126,8 +1144,14 @@ namespace AbRig
                         + Int(x.EndCases)
                         + ", unpinned: voiced clips carry no expected finals, so no pass count"
             );
+            var engines = new List<string>();
+            foreach (var (_, record) in x.Present)
+                if (!engines.Contains(Engine(record)))
+                    engines.Add(Engine(record));
             section.Lines.Add(
-                "Voices label: TTS-only (Kokoro-82M), provisional, per voice: each voice's figures stand alone, never pooled across voices, and never rank decoders"
+                "Voices label: TTS-only ("
+                    + (engines.Count == 0 ? "Kokoro-82M" : string.Join("; ", engines))
+                    + "), provisional, per voice: each voice's figures stand alone, never pooled across voices, and never rank decoders"
             );
             foreach (Result voice in voices)
             {
@@ -1136,7 +1160,9 @@ namespace AbRig
                 section.Voices.Add(
                     (
                         voice.Id,
-                        "TTS-only (Kokoro-82M), provisional: voice "
+                        "TTS-only ("
+                            + Engine(voice.Record)
+                            + "), provisional: voice "
                             + voice.Id
                             + "'s "
                             + Int(positives + negatives)
@@ -1202,6 +1228,12 @@ namespace AbRig
             Bench.Expect("5", "OutCheck: outside .scratch/", OutChecked("/out-x"), scratch + "/out-x");
             Bench.Expect("6", "OutCheck: a .. segment", OutChecked(".scratch/a/../b"), scratch + ".scratch/a/../b");
             Bench.Expect("7", "OutCheck: under .scratch/", OutChecked(".scratch/v"), "under .scratch/");
+            string temp48 = Path.Combine(Path.GetTempPath(), ".scratch", "x");
+            Bench.Expect("48", "OutCheck: a .scratch outside the tree", OutChecked(temp48), scratch + temp48);
+            string bare49 = Path.Combine(TreeRoot(), ".scratch");
+            Bench.Expect("49", "OutCheck: the tree's .scratch itself", OutChecked(bare49), scratch + bare49);
+            string deep50 = Path.Combine(TreeRoot(), "Planning~", ".scratch", "x");
+            Bench.Expect("50", "OutCheck: a .scratch below the tree's root", OutChecked(deep50), scratch + deep50);
 
             string dir = Directory.CreateTempSubdirectory("abrig-").FullName;
             try
@@ -1247,7 +1279,7 @@ namespace AbRig
                 string LookedFor(bool pauses, string root, params string[] named) =>
                     Bench.Caught(() =>
                     {
-                        Surveyed s = Survey(new List<string>(named), root, set, pauses);
+                        Surveyed s = Survey(new List<string>(named), root, set, pauses, 0);
                         var parts = new List<string>();
                         foreach (var (id, reason) in s.Missing)
                             parts.Add(id + ": " + reason);
@@ -1295,7 +1327,7 @@ namespace AbRig
                         return Bench.Caught(() =>
                         {
                             var ids = new List<string>(named);
-                            Deliver(outDir, root, harness, ids, set, Survey(ids, root, set, false), 0, null, null);
+                            Deliver(outDir, root, harness, ids, set, Survey(ids, root, set, false, 0), 0, null, null);
                             return "delivered";
                         });
                     }
@@ -1429,6 +1461,23 @@ namespace AbRig
                 Inputs stale34 = Sidecar("r34", "\"af_heart\"", "", "", null, "af_heart");
                 File.WriteAllText(stale34.ConditionsPath, "{}", JoinedInput.StrictUtf8);
                 Bench.Expect("34", "Read: voice/conditions.json, no condition named", ReadOf(stale34), "stop 2: run: " + dir + "/r34-conditions.json exists, but this run names no condition: a stale voice/");
+                Inputs stale53 = Sidecar("r53", "\"af_heart\"", record27, "", 0, "af_heart");
+                Bench.Expect(
+                    "53",
+                    "Read: a condition named, no voice/conditions.json",
+                    Bench.Caught(() =>
+                    {
+                        BenchVoices.Read(stale53, new BenchCurves.Inputs { Condition = "s1.0-snr10" });
+                        return "read";
+                    }),
+                    "stop 2: run: " + dir + "/r53-conditions.json does not exist, but this run names condition s1.0-snr10: a stale voice/"
+                );
+
+                var voice52 = new Result { Id = "af_heart", Record = JoinedInput.ParseObject(record27.Replace("\"engine\":\"kokoro\"", "\"engine\":\"stand-in\""), "toy record") };
+                var x52 = new Inputs { Status = "toy", Exit = 0, EndCases = 0, Clips = new Dictionary<string, (string Source, string Voice, string Condition)>(StringComparer.Ordinal) };
+                x52.Present.Add(("af_heart", voice52.Record));
+                BenchReport.Voiced section52 = Section(x52, new List<Result> { voice52 });
+                Bench.Expect("52", "Section: a stand-in voice's labels", section52.Lines[^1] + " | " + section52.Voices[0].Intro[..section52.Voices[0].Intro.IndexOf(" alone")], "Voices label: TTS-only (stand-in, not Kokoro), provisional, per voice: each voice's figures stand alone, never pooled across voices, and never rank decoders | TTS-only (stand-in, not Kokoro), provisional: voice af_heart's 0 clips");
 
                 string step35 = "s1.0-snr20";
                 voice30.Crossed.Add(step35, new Part());
@@ -1465,6 +1514,7 @@ namespace AbRig
                 Bench.Expect("46", "Survey: rendered and run with the pauses", LookedFor(true, Cache("s45", "af_heart", Valid("af_heart", sha).Replace("\"clips\":", "\"pauses\":true,\"clips\":"), wav), "af_heart"), "voices: 1/1 named voices present, 2 clips written to voice/ | 1 present | none missing");
                 string lead47 = Clip("audio/tts/t.wav", "toy", "0.2", 19200, sha).Replace("\"peak\":0.2,", "\"peak\":0.2,\"leadSilenceSeconds\":2.0,");
                 Bench.Expect("47", "Survey: rendered with a lead silence the manifest lacks", Looked(Cache("s47", "af_heart", Record("af_heart", engine, lead47 + "," + negative), wav), "af_heart"), stop + "t.wav: \"leadSilenceSeconds\" differs from its manifest");
+                Bench.Expect("51", "Survey: a crossed run counts every clip", Survey(new List<string> { "af_heart" }, Cache("s51", "af_heart", Valid("af_heart", sha), wav), set, false, 3).Status, "voices: 1/1 named voices present, 8 clips written to voice/ (2 clean, 6 conditioned)");
             }
             finally
             {

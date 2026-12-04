@@ -1,7 +1,7 @@
 // ============================================================================
 // Purpose:  The rig's --bench verbs: the hook set from a module initializer, verb dispatch, the metric toy checks (the A/B's statistics and stop rule among them), the speech-truth check, the fast, paced and conditioned runs, the matched-chunk check, the condition verbs' dispatch, paced under one condition, the voice verbs' dispatch, run's voice block, the cases.json every run writes beside its report, the ab verb's dispatch
 // Layer:    Planning.AbRig
-// Owns:     Bench (internal static class), Bench.Prelude (sealed class)
+// Owns:     Bench (internal static class), Bench.Prelude (internal sealed class)
 // Depends:  Program, BenchAb, BenchConditions, BenchCurves, BenchMetrics, BenchPaced, BenchReport, BenchVoices, Joined, JoinedInput, JoinedRecogniser, JoinedReport, JoinedScorer, VoxrSlotDefinition, VoxrCommandDefinition, VoxrWavReader
 // ============================================================================
 using System;
@@ -57,7 +57,7 @@ namespace AbRig
                 {
                     if (args.Length != 2)
                         throw new JoinedInput.Stop(2, "usage: --bench metrics-check");
-                    return MetricsCheck();
+                    return MetricsCheck(slots, commands);
                 }
                 if (verb == "truth-check")
                 {
@@ -1040,6 +1040,44 @@ namespace AbRig
             }
         }
 
+        static string CaughtAll(Func<string> f)
+        {
+            try
+            {
+                return f();
+            }
+            catch (JoinedInput.Stop stop)
+            {
+                return "stop " + stop.Code + ": " + string.Join(" | ", stop.Lines);
+            }
+        }
+
+        static string Rendered(BenchReport.Paced paced)
+        {
+            var h = new BenchReport.Header
+            {
+                Gain = -18,
+                Libvosk = "v",
+                Grammar = Array.Empty<string>(),
+                StagedFrom = Array.Empty<string>(),
+                Config = Array.Empty<KeyValuePair<string, string>>(),
+                Voice = "toy",
+                Provenance = "toy",
+            };
+            string text = BenchReport.Build(
+                h,
+                new List<BenchReport.Case>(),
+                BenchMetrics.Command(Array.Empty<(string Class, int ExtraFires)>()),
+                BenchMetrics.Score(Array.Empty<(string[] Ref, JoinedInput.Word[] Hyp)>()),
+                paced
+            );
+            var picked = new List<string>();
+            foreach (string line in text.Split('\n'))
+                if (line.StartsWith("- Mode:") || line.StartsWith("- Paced harness exits:") || line.StartsWith("## Paced"))
+                    picked.Add(line);
+            return string.Join(" | ", picked);
+        }
+
         static string ReadLines(string text, long? pace)
         {
             string path = Path.GetTempFileName();
@@ -1086,7 +1124,7 @@ namespace AbRig
             }
         }
 
-        static int MetricsCheck()
+        static int MetricsCheck(VoxrSlotDefinition[] slots, VoxrCommandDefinition[] commands)
         {
             var c1 = (BenchMetrics.Reference("fire missiles", null), Hyp("fire@1 torpedoes@0.5"));
             var c2 = (BenchMetrics.Reference(null, new[] { "cease", "fire" }), Hyp("fire@1"));
@@ -1459,6 +1497,62 @@ namespace AbRig
                 Fired = new[] { Command("fire") },
             };
             Expect("80", "issue-209 Fired cell: a correct fire", Stamps(toy, toyDump, correct80, t).Fired, "-");
+
+            JoinedInput.DumpCase Named(JoinedInput.DumpCase d, string name)
+            {
+                d.Name = name;
+                return d;
+            }
+            var fast81 = new JoinedInput.Dump { Path = "x", Cases = { Named(Timeline(24576, ("fire", 49152)), "a"), Named(Timeline(24576, ("fire", 49152)), "b"), Named(Timeline(24576, ("fire", 49152)), "c") } };
+            JoinedInput.DumpCase failed81 = Named(Timeline(28672, ("fire", 53248)), "c");
+            failed81.Failures.Add("`errors` [\"boom\"]");
+            var matched81 = new JoinedInput.Dump { Path = "x", Cases = { Named(Timeline(28672, ("fire", 53248)), "a"), Named(Timeline(28672, ("fire", 53249)), "b"), failed81 } };
+            Expect("81", "GAP-1 matched check: two of three cases fail", CaughtAll(() => BenchPaced.CheckMatched(fast81, matched81).Count.ToString(CultureInfo.InvariantCulture)), "stop 3: matched-check: case \"b\": final 1 \"fire\" at consumed fast 49152, matched 53249: more than 4096 apart | matched-check: case \"c\": failed decode in the matched dump: `errors` [\"boom\"] | matched-check failed on 2/3 cases against the fast dump x: no numbers, no report");
+            var twice82 = new JoinedInput.Dump { Path = "y", Cases = { Named(Timeline(null), "a"), Named(Timeline(null), "a") } };
+            Expect("82", "GAP-1 pairing: a case twice", Caught(() => BenchPaced.Paired(new JoinedInput.Dump { Path = "x", Cases = { Named(Timeline(null), "a") } }, twice82, "20 ms").Count.ToString(CultureInfo.InvariantCulture)), "stop 2: y: case \"a\" twice");
+
+            var paced83 = new BenchReport.Paced { Pace = 960, MatchedExit = 0, PacedExit = 1, Corpus = "0.1000" };
+            Expect("83", "GAP-1 render: paced, clean", Rendered(paced83), "- Mode: paced — the harness's --dump run, 16384-sample pushes, then its --paced 16384 and --paced 960 passes at real speed | - Paced harness exits: matched (pace 16384) 0, 20 ms (pace 960) 1 | ## Paced");
+            paced83.Condition = "s1.0-snr10";
+            Expect("84", "BCN-4 render: paced under a condition", Rendered(paced83), "- Mode: paced — the harness's --dump run, 16384-sample pushes, then its --paced 16384 and --paced 960 passes at real speed over condition s1.0-snr10's conditioned clips | - Paced harness exits: matched (pace 16384) 0, 20 ms (pace 960) 1, both over condition s1.0-snr10 | ## Paced — condition s1.0-snr10");
+
+            var case85 = new JoinedInput.ManifestCase
+            {
+                File = "n.wav",
+                Name = "n.wav",
+                Category = "out-of-set",
+                ExpectedIntent = "",
+                ExpectedSlots = Array.Empty<KeyValuePair<string, string>>(),
+                Speech = Array.Empty<(long Start, long End)>(),
+            };
+            var manifest85 = new JoinedInput.Manifest { Path = "m", Provenance = "toy" };
+            manifest85.Cases.Add(case85);
+            JoinedInput.DumpCase Stamped85(string name)
+            {
+                JoinedInput.DumpCase d = Named(Timeline(null), name);
+                d.SampleRate = 48000;
+                d.Samples = 96000;
+                d.Pushes = new List<(long End, long Due, long Made)> { (960, 20000, 20150) };
+                d.Reads = new List<(long Consumed, long At, long Pushed)> { (4096, 10000, 16384), (8192, 18600, 16384), (12288, 27000, 16384), (16384, 35600, 16384) };
+                return d;
+            }
+            var byCase85 = new Dictionary<string, JoinedInput.DumpCase> { ["n.wav"] = Named(Timeline(null), "n.wav") };
+            var matched85 = new Dictionary<string, JoinedInput.DumpCase> { ["n.wav"] = Stamped85("n.wav") };
+            var paced85 = new Dictionary<string, JoinedInput.DumpCase> { ["n.wav"] = Stamped85("n.wav") };
+            JoinedScorer.Outcome probe85 = Joined.ScoreRecogniser(case85, BenchPaced.WallView(paced85["n.wav"]), slots, commands);
+            var pin85 = new JoinedInput.Pin { Grammar = JsonSerializer.Deserialize<string[]>(probe85.AppliedGrammar) };
+            BenchReport.Paced Assembled85(JoinedInput.Pin pin) =>
+                BenchPaced.Assemble(manifest85, byCase85, matched85, paced85, new List<JoinedScorer.Outcome> { probe85 }, pin, slots, commands, t, 960, 0, 0, out _);
+            string Section85(BenchReport.Paced p) =>
+                string.Join("; ", p.Split.ConvertAll(r => r.Stage + " " + r.Audio + "/" + r.Wall + "/" + r.Compute))
+                + " | "
+                + string.Join("; ", p.Factors.ConvertAll(r => r.Case + " " + r.Factor + " measured=" + r.Measured + " merged=" + r.Merged + " late " + r.LateMatched + ", " + r.LatePaced))
+                + " | corpus " + p.Corpus
+                + " | findings " + Found(p.Finding);
+            Expect("85", "GAP-1 assemble: a speechless case", Caught(() => Section85(Assembled85(pin85))), "first partial n/a/n/a/n/a; finals n/a/n/a/n/a; command event n/a/n/a/n/a | n.wav 0.1000 measured=3 merged=0 late 0.150 ms, 0.150 ms | corpus 0.1000 | findings none");
+            var other86 = new JoinedInput.Pin { Path = "p", Grammar = new[] { "not", "the", "applied", "grammar" } };
+            string guard86 = Caught(() => Section85(Assembled85(other86)));
+            Expect("86", "GAP-1 assemble: the applied-grammar guard", guard86.Substring(0, Math.Max(0, guard86.IndexOf(": applied "))), "stop 2: applied-grammar guard: case \"n.wav\": the applied grammar differs from the pin's (p) at index 0");
 
             Console.WriteLine();
             Console.WriteLine(

@@ -177,6 +177,7 @@ namespace AbRig
                     : "- Mode: paced — the harness's --dump run, 16384-sample pushes, then its --paced 16384 and --paced "
                         + Int(paced.Pace)
                         + " passes at real speed"
+                        + (paced.Condition == null ? "" : " over condition " + paced.Condition + "'s conditioned clips")
             );
             Line(
                 h.Profile == null
@@ -252,6 +253,7 @@ namespace AbRig
                         + Int(paced.Pace)
                         + ") "
                         + Int(paced.PacedExit)
+                        + (paced.Condition == null ? "" : ", both over condition " + paced.Condition)
                 );
                 Line(
                     paced.Condition == null
