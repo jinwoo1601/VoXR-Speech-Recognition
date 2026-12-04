@@ -1,8 +1,8 @@
 // ============================================================================
-// Purpose:  The rig's --bench verbs: the hook set from a module initializer, verb dispatch, the metric toy checks (the A/B's statistics and stop rule among them), the speech-truth check, the fast, paced and conditioned runs, the matched-chunk check, the condition verbs' dispatch, paced under one condition, the voice verbs' dispatch, run's voice block, the cases.json every run writes beside its report, the ab verb's dispatch
+// Purpose:  The rig's --bench verbs: the hook set from a module initializer, verb dispatch, the metric toy checks (the A/B's statistics and stop rule among them), the speech-truth check, the fast, paced and conditioned runs, the matched-chunk check, the condition verbs' dispatch, paced under one condition, the voice verbs' dispatch, run's voice block, the cases.json every run writes beside its report, the ab verb's dispatch, run's --partial-probe flag (partial-probe.md beside the report) and the partial-check verb's dispatch
 // Layer:    Planning.AbRig
 // Owns:     Bench (internal static class), Bench.Prelude (internal sealed class)
-// Depends:  Program, BenchAb, BenchConditions, BenchCurves, BenchMetrics, BenchPaced, BenchReport, BenchVoices, Joined, JoinedInput, JoinedRecogniser, JoinedReport, JoinedScorer, VoxrSlotDefinition, VoxrCommandDefinition, VoxrWavReader
+// Depends:  Program, BenchAb, BenchConditions, BenchCurves, BenchMetrics, BenchPaced, BenchPartial, BenchReport, BenchVoices, Joined, JoinedInput, JoinedRecogniser, JoinedReport, JoinedScorer, VoxrSlotDefinition, VoxrCommandDefinition, VoxrWavReader
 // ============================================================================
 using System;
 using System.Collections.Generic;
@@ -53,6 +53,19 @@ namespace AbRig
             try
             {
                 string verb = args[Array.IndexOf(args, "--bench") + 1];
+                bool probe = Array.IndexOf(args, "--partial-probe") >= 0;
+                if (probe)
+                {
+                    if (verb != "run")
+                        throw new JoinedInput.Stop(2, "--partial-probe: only with --bench run");
+                    args = Array.FindAll(args, a => a != "--partial-probe");
+                }
+                if (verb == "partial-check")
+                {
+                    if (args.Length != 2)
+                        throw new JoinedInput.Stop(2, "usage: --bench partial-check");
+                    return BenchPartial.Check(slots, commands);
+                }
                 if (verb == "metrics-check")
                 {
                     if (args.Length != 2)
@@ -325,7 +338,8 @@ namespace AbRig
                     paced ? int.Parse(args[b + 7]) : 0,
                     pace,
                     curves,
-                    voices
+                    voices,
+                    probe
                 );
             }
             catch (JoinedInput.Stop stop)
@@ -370,7 +384,8 @@ namespace AbRig
             int pacedExit,
             long pace,
             BenchCurves.Inputs curves,
-            BenchVoices.Inputs voices
+            BenchVoices.Inputs voices,
+            bool probe
         )
         {
             reading = reportPath;
@@ -379,6 +394,9 @@ namespace AbRig
             string casesPath = Path.Combine(Path.GetDirectoryName(reportPath), "cases.json");
             if (File.Exists(casesPath))
                 File.Delete(casesPath);
+            string probePath = Path.Combine(Path.GetDirectoryName(reportPath), "partial-probe.md");
+            if (File.Exists(probePath))
+                File.Delete(probePath);
             Prelude prelude = FastPrelude(
                 dumpPath,
                 matchedPath == null ? null : 0,
@@ -607,10 +625,30 @@ namespace AbRig
                 curves != null || voices != null
             );
 
+            // Built before any write, so a probe that stops leaves no report behind it.
+            string probeText = probe
+                ? BenchPartial.Build(
+                    text,
+                    fast,
+                    entries,
+                    voiceResults,
+                    curves == null ? manifest : curves.Manifest,
+                    pacedByCase,
+                    pace,
+                    slots,
+                    commands
+                )
+                : null;
+
             reading = reportPath;
             BenchReport.Write(reportPath, text);
             reading = casesPath;
             BenchAb.WriteCases(casesPath, run, clips);
+            if (probeText != null)
+            {
+                reading = probePath;
+                BenchPartial.Write(probePath, probeText);
+            }
             return 0;
         }
 
