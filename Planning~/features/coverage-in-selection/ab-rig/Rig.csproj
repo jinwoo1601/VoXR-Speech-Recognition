@@ -23,7 +23,8 @@
                                   or matched-check (bench-paced-mode)
                                   or condition, condition-check (bench-conditions)
                                   or voice, voice-check (bench-voices)
-                                  or ab (bench-ab-report);
+                                  or ab (bench-ab-report)
+                                  or partial-check (r17-partial-probe);
                                   each a recogniser stage
            flag prefix-verdicts   the eager verdict over every growing prefix of each utterance
            flag verdicts          the eager verdict beside what the flush would fire

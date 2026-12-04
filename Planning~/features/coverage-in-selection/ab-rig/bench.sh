@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # =============================================================================
-# Purpose:  Run script for the bench: confgen, the harness's --dump run (on a pin copy for a named configuration), stage and build a ref, --bench run; with --paced, the --paced 16384 pass and --bench matched-check, then the --paced PACE pass before --bench run; with --condition and --seed, --bench condition after the build, the harness on <out>/cond, then --bench run with the conditioned block; --audio-root names the add-on root --bench condition and --bench voice read; with --paced and one --condition, both paced passes replay <out>/cond with its pin copy, and --bench matched-check and run pair them with the conditioned dump; with --voices, --bench voice after the build (with --condition and --seed, each voiced clip also under each condition; with --voice-pauses, the voiced set holds the pause-lead and ladder cases, clean only), the harness on <out>/voice when voice/pin.json exists, then --bench run with the voice block; --bench run also writes cases.json, the run's scored clips as data for bench-ab.sh, beside report.md
+# Purpose:  Run script for the bench: confgen, the harness's --dump run (on a pin copy for a named configuration), stage and build a ref, --bench run; with --paced, the --paced 16384 pass and --bench matched-check, then the --paced PACE pass before --bench run; with --condition and --seed, --bench condition after the build, the harness on <out>/cond, then --bench run with the conditioned block; --audio-root names the add-on root --bench condition and --bench voice read; with --paced and one --condition, both paced passes replay <out>/cond with its pin copy, and --bench matched-check and run pair them with the conditioned dump; with --voices, --bench voice after the build (with --condition and --seed, each voiced clip also under each condition; with --voice-pauses, the voiced set holds the pause-lead and ladder cases, clean only), the harness on <out>/voice when voice/pin.json exists, then --bench run with the voice block; --bench run also writes cases.json, the run's scored clips as data for bench-ab.sh, beside report.md; with --partial-probe, --bench run also writes partial-probe.md beside report.md, every non-empty partial put to the real parser's TryEagerCommit (r17-partial-probe)
 # Layer:    Planning.AbRig
 # Owns:     (script, no public types)
 # Depends:  stage.sh, Bench, BenchConditions, BenchVoices, vosk-bridge-harness, confgen, py
@@ -14,7 +14,7 @@ die() {
   exit 2
 }
 
-REF="" BUFFER="" WINDOW="" PIN="" OUT="" PROFILE="" MODE="" GAIN="" PACED="" CONDITION="" SEED="" AUDIO_ROOT="" VOICES="" VOICE_PAUSES=""
+REF="" BUFFER="" WINDOW="" PIN="" OUT="" PROFILE="" MODE="" GAIN="" PACED="" CONDITION="" SEED="" AUDIO_ROOT="" VOICES="" VOICE_PAUSES="" PROBE=""
 
 take() {
   [ -z "${!1}" ] || die "$2 given twice"
@@ -29,6 +29,8 @@ while [ $# -gt 0 ]; do
       [ -z "$PACED" ] || die "--paced given twice"; PACED=1; shift; continue ;;
     --voice-pauses)
       [ -z "$VOICE_PAUSES" ] || die "--voice-pauses given twice"; VOICE_PAUSES=1; shift; continue ;;
+    --partial-probe)
+      [ -z "$PROBE" ] || die "--partial-probe given twice"; PROBE=1; shift; continue ;;
     --ref | --buffer | --window | --pin | --out | --profile | --mode | --gain | --condition | --seed | --audio-root | --voices)
       [ $# -ge 2 ] || die "$opt needs a value" ;;
     *) die "unknown argument: $opt" ;;
@@ -113,7 +115,7 @@ done
 find "$OUT" -maxdepth 1 \( -name dump.jsonl -o -name harness.json -o -name harness.err -o -name report.md -o -name harness-pin.json \
   -o -name matched.jsonl -o -name matched.json -o -name matched.err -o -name paced.jsonl -o -name paced.json -o -name paced.err \
   -o -name cond.jsonl -o -name cond.json -o -name cond.err -o -name voice.jsonl -o -name voice.json -o -name voice.err \
-  -o -name cases.json \) -delete
+  -o -name cases.json -o -name partial-probe.md \) -delete
 
 abspath() {
   if command -v cygpath >/dev/null 2>&1; then
@@ -231,7 +233,8 @@ fi
   ${NAMED:+--profile "$PROFILE" --mode "$MODE"} \
   ${PACED:+--matched "$OUT_W/matched.jsonl" --matched-exit "$MATCHED_EXIT" --paced "$OUT_W/paced.jsonl" --paced-exit "$PACED_EXIT" --pace "$PACE"} \
   ${CONDITION:+--cond-dump "$OUT_W/cond.jsonl" --cond-manifest "$OUT_W/cond/manifest.json" --conditions "$OUT_W/cond/conditions.json" --cond-exit "$COND_EXIT" --condition "$CONDITION" --seed "$SEED"} \
-  ${VOICES:+--voice-dump "$OUT_W/voice.jsonl" --voice-manifest "$OUT_W/voice/manifest.json" --voices-json "$OUT_W/voice/voices.json" --voice-conditions "$OUT_W/voice/conditions.json" --voice-exit "$VOICE_EXIT" --voices "$VOICES"}) || exit $?
+  ${VOICES:+--voice-dump "$OUT_W/voice.jsonl" --voice-manifest "$OUT_W/voice/manifest.json" --voices-json "$OUT_W/voice/voices.json" --voice-conditions "$OUT_W/voice/conditions.json" --voice-exit "$VOICE_EXIT" --voices "$VOICES"} \
+  ${PROBE:+--partial-probe}) || exit $?
 
 echo "$OUT_W/report.md"
 exit 0
