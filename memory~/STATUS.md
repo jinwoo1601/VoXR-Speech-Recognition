@@ -8,3 +8,4 @@ updated: 2026-12-04
 - **`lab-next-level-probes`**: (lab, marker branch, never checked out): Phase B probes in `.scratch/lab-next-level-probes/`; next: probe plan.
 - **`release`**: held by the human 2026-10-13 (RSE-1 first when it resumes; `2.1.0` proposed).
 - **`plan`**: next-level rulings (`Planning~/research/2026-09-05-next-level/05-rulings.md`): A done; B probes none run; C: R1 merged, audio bench 5/5 merged (PR #206 last), R5 human and R4 negative corpora not started; D: R11, R15+R14 merged; R17 instrumented (PR #215) and designed (PR #216: rescore, partial-words, then runtime on the human's verdict); R12, R22, R41, R30, model download-on-demand not started.
+- **`r17-rescore`**: entry requirements · kind development · branch worktree-r17-rescore · tree D:/Workspace/VoXR-Speech-Recognition/.claude/worktrees/r17-rescore · trail Planning~/features/r17-rescore/trail.md · session cf522c66-5c57-4447-8bcc-591716c67b6d
