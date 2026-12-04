@@ -77,6 +77,26 @@ VOSK_BRIDGE_EXPORT int vosk_bridge_get_frontend_stats(uint64_t* out_input_sample
                                                       uint64_t* out_digest, float* out_gain_db,
                                                       float* out_pre_rms, float* out_post_rms);
 
+// Internal, for the bench and tests only: per-word start, end and conf on every
+// partial (vosk_recognizer_set_partial_words). Off at init; kept across reset and
+// set_grammar until set again; cleared by destroy. Partials are queued only when
+// their "partial" text changes. vosk takes a words-on partial's text from its
+// lagging lattice, so the delivered texts differ from the switch-off stream.
+// Returns NOT_INITIALISED, ALREADY_RUNNING or OK.
+VOSK_BRIDGE_EXPORT int vosk_bridge_set_partial_words(int enabled);
+
+// Internal, for the bench only: when enabled, every partial-result call runs
+// twice on the same decoder state, once with partial words off and once on
+// (alternating which goes first), each timed; the call matching
+// vosk_bridge_set_partial_words is the one queued. Off at init; cleared by
+// destroy. Same return codes as vosk_bridge_set_partial_words.
+VOSK_BRIDGE_EXPORT int vosk_bridge_set_partial_timing(int enabled);
+
+// Moves up to capacity recorded call pairs, oldest first, into the two arrays
+// (nanoseconds, off and on) and returns how many it moved.
+VOSK_BRIDGE_EXPORT int vosk_bridge_take_partial_timings(int64_t* out_off_ns, int64_t* out_on_ns,
+                                                        int capacity);
+
 // Status
 VOSK_BRIDGE_EXPORT int vosk_bridge_is_running();
 VOSK_BRIDGE_EXPORT int vosk_bridge_is_initialised();

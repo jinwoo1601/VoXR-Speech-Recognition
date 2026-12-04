@@ -2,7 +2,7 @@
 // Purpose:  Editor-only Windows microphone capture via Unity.Microphone, the voxr-frontend native front end (48→16 kHz filter, AGC2, int16) and libvosk P/Invoke
 // Layer:    Runtime (UNITY_EDITOR_WIN only)
 // Owns:     EditorMicBackend (internal sealed class)
-// Depends:  FrontEndNative, VoxrNative, BridgeNative, VoxrBridgeErrorCode
+// Depends:  FrontEndNative, VoxrNative, BridgeNative, VoxrBridgeErrorCode, VoxrJsonParser
 // ============================================================================
 #if UNITY_EDITOR_WIN
 using System;
@@ -44,6 +44,9 @@ namespace VoXR
 
         byte[] _lastPartialBuffer;
         int _lastPartialLength;
+        bool _partialSeen;
+
+        bool _partialWords;
 
         // WAV playback state (test seam; design §6.1). Allocated only by
         // StartPlayback so the microphone path never pays for the mode.
@@ -64,6 +67,21 @@ namespace VoXR
         // vosk_bridge_get_input_level so the managed and native branches of
         // VoxrSpeechRecogniser.InputLevel report the same thing.
         internal float InputLevel { get; private set; }
+
+        // Internal, for the bench and tests only: per-word start, end and conf on every
+        // partial (vosk_recognizer_set_partial_words). Off by default. Applies to the
+        // current recognizer at once, mid-stream included (every recognizer call is on
+        // the main thread), and to each recognizer InitialiseAsync and SetGrammar make.
+        internal bool PartialWords
+        {
+            get => _partialWords;
+            set
+            {
+                _partialWords = value;
+                if (_recognizer != IntPtr.Zero)
+                    VoxrNative.vosk_recognizer_set_partial_words(_recognizer, value ? 1 : 0);
+            }
+        }
 
         internal async Task<bool> InitialiseAsync(
             string modelPath,
@@ -109,7 +127,7 @@ namespace VoXR
                     return false;
                 }
 
-                VoxrNative.vosk_recognizer_set_words(_recognizer, 1);
+                ConfigureRecognizer();
 
                 _frontEnd = FrontEndNative.voxr_fe_create(micGainTargetDb);
                 if (_frontEnd == IntPtr.Zero)
@@ -224,7 +242,7 @@ namespace VoXR
 
             _lastSamplePos = 0;
             _firstTick = true;
-            _lastPartialLength = 0;
+            _partialSeen = false;
 
             int clipSamples = _clip.samples;
             int workSize = Math.Max(clipSamples / 10, SourceSampleRate / 10);
@@ -274,7 +292,7 @@ namespace VoXR
             VoxrNative.vosk_recognizer_reset(_recognizer);
             FrontEndNative.voxr_fe_reset(_frontEnd);
             FrontEndNative.voxr_fe_get_stats(_frontEnd, out _stats);
-            _lastPartialLength = 0;
+            _partialSeen = false;
         }
 
         internal void SetGrammar(
@@ -330,7 +348,16 @@ namespace VoXR
                 return;
             }
 
+            ConfigureRecognizer();
+        }
+
+        // A new recognizer starts with partial words off, so with the switch off this
+        // makes the same libvosk calls as before the switch existed.
+        void ConfigureRecognizer()
+        {
             VoxrNative.vosk_recognizer_set_words(_recognizer, 1);
+            if (_partialWords)
+                VoxrNative.vosk_recognizer_set_partial_words(_recognizer, 1);
         }
 
         internal void Release()
@@ -360,7 +387,7 @@ namespace VoXR
             _workBuffer = null;
             _int16Buffer = null;
             _lastPartialBuffer = null;
-            _lastPartialLength = 0;
+            _partialSeen = false;
             _playbackSamples = null;
             _playbackChunk = null;
             _playbackPos = 0;
@@ -441,9 +468,10 @@ namespace VoXR
             {
                 ReadOnlySpan<byte> json = BridgeNative.SpanFromNullTerminated(
                     VoxrNative.vosk_recognizer_partial_result(_recognizer));
-                if (json.Length > 0 && !PartialMatchesLast(json))
+                ReadOnlySpan<byte> text = VoxrJsonParser.PartialText(json);
+                if (json.Length > 0 && !PartialMatchesLast(text))
                 {
-                    StoreLastPartial(json);
+                    StoreLastPartial(text);
                     dispatch?.Invoke(json, false);
                 }
             }
@@ -522,7 +550,7 @@ namespace VoXR
             FrontEndNative.voxr_fe_reset(_frontEnd);
             FrontEndNative.voxr_fe_get_stats(_frontEnd, out _stats);
             InputLevel = 0f;
-            _lastPartialLength = 0;
+            _partialSeen = false;
             VoxrNative.vosk_recognizer_reset(_recognizer);
 
             return true;
@@ -564,20 +592,21 @@ namespace VoXR
             InputLevel = 0f;
         }
 
-        bool PartialMatchesLast(ReadOnlySpan<byte> json)
+        bool PartialMatchesLast(ReadOnlySpan<byte> text)
         {
-            if (_lastPartialBuffer == null || _lastPartialLength != json.Length)
+            if (!_partialSeen || _lastPartialLength != text.Length)
                 return false;
             return new ReadOnlySpan<byte>(_lastPartialBuffer, 0, _lastPartialLength)
-                .SequenceEqual(json);
+                .SequenceEqual(text);
         }
 
-        void StoreLastPartial(ReadOnlySpan<byte> json)
+        void StoreLastPartial(ReadOnlySpan<byte> text)
         {
-            if (_lastPartialBuffer == null || _lastPartialBuffer.Length < json.Length)
-                Array.Resize(ref _lastPartialBuffer, json.Length);
-            json.CopyTo(_lastPartialBuffer);
-            _lastPartialLength = json.Length;
+            if (_lastPartialBuffer == null || _lastPartialBuffer.Length < text.Length)
+                Array.Resize(ref _lastPartialBuffer, text.Length);
+            text.CopyTo(_lastPartialBuffer);
+            _lastPartialLength = text.Length;
+            _partialSeen = true;
         }
 
         internal static float ComputeRms(float[] samples, int count)

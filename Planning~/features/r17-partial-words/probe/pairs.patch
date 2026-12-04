@@ -1,0 +1,25 @@
+--- a/NativeBridge~/src/vosk_bridge.cpp
++++ b/NativeBridge~/src/vosk_bridge.cpp
+@@ -118,6 +118,7 @@
+ 
+     const bool on_first = (g_partial_calls++ & 1u) != 0u;
+     PartialTiming timing{};
++    std::string dbg_on, dbg_off;
+     const char* kept = nullptr;
+     for (int pass = 0; pass < 2; ++pass) {
+         const bool on = (pass == 0) == on_first;
+@@ -127,12 +128,14 @@
+         const int64_t ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
+             std::chrono::steady_clock::now() - t0).count();
+         (on ? timing.on_ns : timing.off_ns) = ns;
++        (on ? dbg_on : dbg_off) = json ? json : "";
+         if (on == g_partial_words && json) {
+             g_partial_json = json;
+             kept = g_partial_json.c_str();
+         }
+     }
+     vosk_recognizer_set_partial_words(g_recognizer, g_partial_words ? 1 : 0);
++    std::fprintf(stderr, "PAIR\t%s\t%s\n", std::string(partial_text(dbg_off)).c_str(), std::string(partial_text(dbg_on)).c_str());
+     {
+         std::lock_guard<std::mutex> lock(g_timing_mutex);
+         g_timings.push_back(timing);
