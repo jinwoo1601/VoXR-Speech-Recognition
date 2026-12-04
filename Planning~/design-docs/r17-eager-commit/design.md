@@ -1,8 +1,8 @@
 ---
 type: system
 topic: r17-eager-commit
-status: draft
-locked: <set at G1: the date and the human's word, quoted>
+status: locked
+locked: '2026-12-04, "Lock it"'
 updated: 2026-12-04
 sources:
   - 'memory~/items/r17-eager-commit.md (the human''s G0 ruling, 2026-12-04: "Explain further", then "Agreed")'
@@ -128,3 +128,13 @@ The goal's 200–300 ms target (03-critique :238) is not shown by TTS and waits 
 - Per-partial decoder cost on Quest (recon §4): the human check.
 - Resolution: groups hold 7–36 clips with a would-be fire, and at most 15 phrases, so 0/n cannot resolve 1 % (findings, Resolution). A surviving R17 is unproven until R5.
 - Forward: R37's reopening cites this rate (ruling 8).
+
+## Backlog
+
+Each row is locked and landed on its own. r17-runtime opens only if the human's verdict at the end of r17-partial-words keeps R17.
+
+| Name | Scope | Kind | Depends on |
+|---|---|---|---|
+| r17-rescore | Phase 1: re-score the probe's existing partial logs against the truth, per group, never pooled: wrong fires, rescues and gains at each probe setting; ungated, reported, never kills (adr-0009) | development | none |
+| r17-partial-words | Phase 2: partial words in the native bridge and the Editor mic path behind a switch off by default; words and confidences carried to the probe; the gated rerun on the four runs per group, with the per-partial decoder cost; ends at the human's verdict and T | development | r17-rescore |
+| r17-runtime | Phase 3, only on a keep verdict: the opt-in runtime path (stability hold, time watermark, early fire through the flush path), with the watermark tests as the second kill | development | r17-partial-words |
