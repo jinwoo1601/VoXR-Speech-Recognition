@@ -1,8 +1,8 @@
 ---
 type: requirements
 work: r17-partial-probe
-status: draft
-locked: <set at G1: the date and the human's word, quoted>
+status: locked
+locked: "2026-12-04, the human: \"Lock it\""
 sources:
   - "memory~/items/r17-partial-probe.md (raised 2026-12-04, the human's G0 words \"Merged start next\", trail row 2026-12-04T00:41Z)"
   - "Planning~/research/2026-09-05-next-level/05-rulings.md :73-75 (ruling 8), :123"
