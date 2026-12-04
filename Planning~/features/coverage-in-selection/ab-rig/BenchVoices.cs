@@ -127,27 +127,9 @@ namespace AbRig
             return picked;
         }
 
-        // The tree the rig was staged in: the nearest directory holding .git at or above its working directory.
-        static string TreeRoot()
-        {
-            string root = Directory.GetCurrentDirectory();
-            while (root != null && !Path.Exists(Path.Combine(root, ".git")))
-                root = Path.GetDirectoryName(root);
-            return root;
-        }
-
-        // bench.sh's rule: `.scratch/?*` from the tree's root.
         static void OutCheck(string outDir)
         {
-            string root = TreeRoot();
-            string under = root == null ? null : Path.Combine(root, ".scratch") + Path.DirectorySeparatorChar;
-            string full = Path.GetFullPath(outDir);
-            if (
-                under == null
-                || !full.StartsWith(under, StringComparison.OrdinalIgnoreCase)
-                || full.Length == under.Length
-                || Array.IndexOf(outDir.Split('/', '\\'), "..") >= 0
-            )
+            if (!BenchConditions.UnderScratch(outDir))
                 throw new JoinedInput.Stop(
                     2,
                     "voices: --out must lie under .scratch/ (the voiced audio is written there): "
@@ -1230,9 +1212,9 @@ namespace AbRig
             Bench.Expect("7", "OutCheck: under .scratch/", OutChecked(".scratch/v"), "under .scratch/");
             string temp48 = Path.Combine(Path.GetTempPath(), ".scratch", "x");
             Bench.Expect("48", "OutCheck: a .scratch outside the tree", OutChecked(temp48), scratch + temp48);
-            string bare49 = Path.Combine(TreeRoot(), ".scratch");
+            string bare49 = Path.Combine(BenchConditions.TreeRoot(), ".scratch");
             Bench.Expect("49", "OutCheck: the tree's .scratch itself", OutChecked(bare49), scratch + bare49);
-            string deep50 = Path.Combine(TreeRoot(), "Planning~", ".scratch", "x");
+            string deep50 = Path.Combine(BenchConditions.TreeRoot(), "Planning~", ".scratch", "x");
             Bench.Expect("50", "OutCheck: a .scratch below the tree's root", OutChecked(deep50), scratch + deep50);
 
             string dir = Directory.CreateTempSubdirectory("abrig-").FullName;

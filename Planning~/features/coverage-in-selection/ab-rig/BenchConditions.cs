@@ -1255,6 +1255,26 @@ namespace AbRig
             );
         }
 
+        // The tree the rig was staged in: the nearest directory holding .git at or above its working directory.
+        internal static string TreeRoot()
+        {
+            string root = Directory.GetCurrentDirectory();
+            while (root != null && !Path.Exists(Path.Combine(root, ".git")))
+                root = Path.GetDirectoryName(root);
+            return root;
+        }
+
+        // bench.sh's --out rule, `.scratch/?*` from the tree's root and no `..` segment.
+        internal static bool UnderScratch(string outDir)
+        {
+            string root = TreeRoot();
+            if (root == null || Array.IndexOf(outDir.Split('/', '\\'), "..") >= 0)
+                return false;
+            string under = Path.Combine(root, ".scratch") + Path.DirectorySeparatorChar;
+            string full = Path.GetFullPath(outDir);
+            return full.StartsWith(under, StringComparison.OrdinalIgnoreCase) && full.Length > under.Length;
+        }
+
         internal static int Condition(
             string dumpPath,
             string manifestPath,
@@ -1268,10 +1288,7 @@ namespace AbRig
             string audioRoot
         )
         {
-            if (
-                Array.IndexOf(Path.GetFullPath(outDir).Split('/', '\\'), ".scratch") < 0
-                || Array.IndexOf(outDir.Split('/', '\\'), "..") >= 0
-            )
+            if (!UnderScratch(outDir))
                 throw new JoinedInput.Stop(
                     2,
                     "condition: --out must lie under .scratch/ (the conditioned audio is written there): "
@@ -2102,6 +2119,9 @@ namespace AbRig
             Expect("55", "SpeechClip at 0.9, 1.1: Scale of each bound", string.Join(", ", parts55), "s0.9-snr20: 2667-8000, s1.1-snr20: 2182-6545");
 
             Expect("56", "Outside at a game step: SIR", Outside("toy", Steps("game-sir10", true)[0], 9.2, 0.2, 0.3), "condition: clip \"toy\": realized SIR 9.200 dB at step game-sir10: outside F2");
+
+            string deep57 = Path.Combine(TreeRoot(), "Planning~", ".scratch", "x");
+            Expect("57", "Condition: --out a .scratch below the tree's root", Bench.Caught(() => Condition(null, null, null, null, null, deep57, null, null, null, null).ToString(CultureInfo.InvariantCulture)), "stop 2: condition: --out must lie under .scratch/ (the conditioned audio is written there): " + deep57);
 
             if (negatives != null)
                 PhraseList(negatives, pin, slots, commands);

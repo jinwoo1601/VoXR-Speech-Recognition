@@ -1553,6 +1553,7 @@ namespace AbRig
             var other86 = new JoinedInput.Pin { Path = "p", Grammar = new[] { "not", "the", "applied", "grammar" } };
             string guard86 = Caught(() => Section85(Assembled85(other86)));
             Expect("86", "GAP-1 assemble: the applied-grammar guard", guard86.Substring(0, Math.Max(0, guard86.IndexOf(": applied "))), "stop 2: applied-grammar guard: case \"n.wav\": the applied grammar differs from the pin's (p) at index 0");
+            Expect("87", "BFR-2 guard: an applied grammar not JSON", Caught(() => { Joined.AppliedGrammarGuard("n.wav", "[\"a\", \"[unk]\"],\"b\"]", pin85); return "pass"; }), "stop 2: applied-grammar guard: case \"n.wav\": the applied grammar JSON is not an array of strings");
 
             Console.WriteLine();
             Console.WriteLine(
