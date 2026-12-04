@@ -23,6 +23,7 @@ EXPECTATIONS = "NativeBridge~/harness/expectations.json"
 RECIPE = "Planning~/verification-recipe.md"
 LISTING_HEADING = "### SamplesCompile.csproj"
 PROVISIONING = 'NativeBridge~/harness/README.md "## Provisioning a branch tree"'
+FIXTURES = "Tests~/Fixtures/audio/tts/"
 VENDOR = (
     ("vosk-win64-0.3.45", os.path.isdir),
     ("vosk-model-small-en-us-0.15", os.path.isdir),
@@ -122,6 +123,10 @@ def always(paths):
 def touches_native(paths):
     linked = confgen_sources()
     return any(path.startswith("NativeBridge~/") or path in linked for path in paths)
+
+
+def touches_desktop(paths):
+    return touches_native(paths) or any(path.startswith(FIXTURES) for path in paths)
 
 
 def touches_samples(paths):
@@ -226,15 +231,43 @@ def samples(log, paths=()):
     done = run_logged(["dotnet", "build", "SamplesCompile.csproj", "-v", "m", "-nologo"], log, SAMPLES_DIR)
     lines = [line.strip() for line in (done.stdout + done.stderr).splitlines()]
     succeeded = any(line.startswith("Build succeeded") for line in lines)
-    if done.returncode == 0 and succeeded and "0 Error(s)" in lines:
-        return GREEN, "dotnet build: Build succeeded, 0 Error(s)"
-    return RED, f"dotnet build exit {done.returncode}"
+    if not (done.returncode == 0 and succeeded and "0 Error(s)" in lines):
+        return RED, f"dotnet build exit {done.returncode}"
+    shown = compiled_samples(log)
+    if shown is not None:
+        return RED, f"dotnet build: Build succeeded, 0 Error(s), but {shown}"
+    return GREEN, f"dotnet build: Build succeeded, 0 Error(s); {len(samples_on_disk())} Samples~ files in the compile set"
+
+
+def samples_on_disk():
+    found = set()
+    for folder, _, files in os.walk(f"{TREE}/Samples~"):
+        found.update(os.path.normcase(os.path.normpath(os.path.join(folder, name))) for name in files if name.endswith(".cs"))
+    return found
+
+
+def compiled_samples(log):
+    # The recipe's cheap check, as a gate: every Samples~ .cs file on disk is in the compile set. None when it is.
+    done = run_logged(["dotnet", "msbuild", "SamplesCompile.csproj", "-getItem:Compile", "-nologo"], log, SAMPLES_DIR)
+    report = parse_json(done.stdout)
+    try:
+        items = report["Items"]["Compile"]
+    except (TypeError, KeyError):
+        return f"dotnet msbuild -getItem:Compile exit {done.returncode}, no item list"
+    compiled = {os.path.normcase(os.path.normpath(item.get("FullPath", ""))) for item in items}
+    expected = samples_on_disk()
+    if not expected:
+        return f"no .cs file under {TREE}/Samples~"
+    absent = expected - compiled
+    if absent:
+        return f"the compile set holds {len(expected) - len(absent)}/{len(expected)} Samples~ files"
+    return None
 
 
 GATES = (
     Gate("tests leftovers", always, tests_leftovers),
     Gate("native arm64", touches_native, native_arm64),
-    Gate("native desktop", touches_native, native_desktop),
+    Gate("native desktop", touches_desktop, native_desktop),
     Gate("samples", touches_samples, samples),
 )
 

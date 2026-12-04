@@ -1,7 +1,7 @@
 // ============================================================================
 // Purpose:  The bench's condition pipeline: keyed streams, speed resampling, the synthetic room response and its RT60, pink noise, the mic filter, SNR and level, scaled truth and the grid; the condition and condition-check verbs; the negative set's clips and the noise-only twins; the add-on reader, MUSAN and SLR28 selection, the game-audio conditions and negatives; the pipeline and cond/'s writers, shared with the voiced crossing
 // Layer:    Planning.AbRig
-// Owns:     BenchConditions (internal static class), BenchConditions.Rng (internal sealed class), BenchConditions.Step (internal sealed class), BenchConditions.AddOn, BenchConditions.AddOns (internal sealed classes)
+// Owns:     BenchConditions (internal static class), BenchConditions.Rng (internal sealed class), BenchConditions.Step (internal sealed class), BenchConditions.Clip (internal sealed class), BenchConditions.Measured, BenchConditions.Twin (internal sealed records), BenchConditions.AddOn, BenchConditions.AddOns (internal sealed classes)
 // Depends:  Bench, JoinedInput, Joined, JoinedScorer, VoxrSlotDefinition, VoxrCommandDefinition
 // ============================================================================
 using System;
@@ -14,25 +14,6 @@ using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using VoXR.Commands;
-using Clip = (
-    string File,
-    string Source,
-    string Condition,
-    short[] Y,
-    (long Start, long End)[] Speech,
-    double T,
-    int Draws,
-    double Level,
-    double Snr,
-    double Peak,
-    double Rt60,
-    double NoiseRms,
-    string Partner,
-    double Rms,
-    string Response,
-    string Interferer,
-    long Offset
-);
 
 namespace AbRig
 {
@@ -93,6 +74,33 @@ namespace AbRig
             internal int SnrDb;
             internal bool Game;
         }
+
+        // A clean clip carries neither Measured nor Twin; a conditioned speech clip, Measured; a noise or game-audio clip, Twin.
+        internal sealed class Clip
+        {
+            internal string File;
+            internal string Source;
+            internal string Condition;
+            internal short[] Y;
+            internal (long Start, long End)[] Speech;
+            internal string Interferer;
+            internal long Offset;
+            internal Measured Measured;
+            internal Twin Twin;
+        }
+
+        internal sealed record Measured(
+            double DrawnRt60,
+            int Draws,
+            double Level,
+            double Snr,
+            double Peak,
+            double Rt60,
+            double NoiseRms,
+            string Response
+        );
+
+        internal sealed record Twin(string Partner, double Rms);
 
         internal sealed class AddOn
         {
@@ -389,7 +397,7 @@ namespace AbRig
             }
             throw new JoinedInput.Stop(
                 2,
-                "condition: clip \"" + clip + "\": no RT60 in 0.2–0.5 s in 100 draws"
+                "condition: clip \"" + clip + "\": no RT60 in 0.2-0.5 s in 100 draws"
             );
         }
 
@@ -479,7 +487,7 @@ namespace AbRig
                             + a.Root
                             + "/"
                             + Smallroom
-                            + ": no response measuring 0.2–0.5 s ("
+                            + ": no response measuring 0.2-0.5 s ("
                             + a.Slr28.Count
                             + " files); accepted: "
                             + Accepted
@@ -973,25 +981,26 @@ namespace AbRig
             var carried = new double[n.Length];
             for (int i = 0; i < n.Length; i++)
                 carried[i] = ga * n[i];
-            return (
-                clip,
-                c.Name,
-                step.Id,
-                y,
-                speech,
-                room.T,
-                room.Draws,
-                level,
-                snr,
-                peak,
-                room.Rt60,
-                Rms(carried),
-                null,
-                0,
-                room.Response,
-                file,
-                offset
-            );
+            return new Clip
+            {
+                File = clip,
+                Source = c.Name,
+                Condition = step.Id,
+                Y = y,
+                Speech = speech,
+                Interferer = file,
+                Offset = offset,
+                Measured = new Measured(
+                    DrawnRt60: room.T,
+                    Draws: room.Draws,
+                    Level: level,
+                    Snr: snr,
+                    Peak: peak,
+                    Rt60: room.Rt60,
+                    NoiseRms: Rms(carried),
+                    Response: room.Response
+                ),
+            };
         }
 
         static Clip FreeClip(
@@ -1030,7 +1039,7 @@ namespace AbRig
                 out string file,
                 out long offset
             );
-            double k = partner.NoiseRms / Rms(n);
+            double k = partner.Measured.NoiseRms / Rms(n);
             var y = new short[n.Length];
             for (int i = 0; i < n.Length; i++)
             {
@@ -1042,25 +1051,17 @@ namespace AbRig
                     );
                 y[i] = (short)v;
             }
-            return (
-                clip,
-                source,
-                step.Id,
-                y,
-                speech,
-                0,
-                0,
-                0,
-                0,
-                0,
-                0,
-                0,
-                partner.File,
-                partner.NoiseRms,
-                null,
-                file,
-                offset
-            );
+            return new Clip
+            {
+                File = clip,
+                Source = source,
+                Condition = step.Id,
+                Y = y,
+                Speech = speech,
+                Interferer = file,
+                Offset = offset,
+                Twin = new Twin(Partner: partner.File, Rms: partner.Measured.NoiseRms),
+            };
         }
 
         internal static void WriteWav(string path, short[] y)
@@ -1114,7 +1115,14 @@ namespace AbRig
             };
 
         internal static Clip Clean(JoinedInput.ManifestCase c, short[] pcm) =>
-            (c.Name, c.Name, "clean", pcm, c.Speech, 0, 0, 0, 0, 0, 0, 0, null, 0, null, null, 0);
+            new Clip
+            {
+                File = c.Name,
+                Source = c.Name,
+                Condition = "clean",
+                Y = pcm,
+                Speech = c.Speech,
+            };
 
         internal static void WriteCase(
             Utf8JsonWriter w,
@@ -1188,7 +1196,7 @@ namespace AbRig
                                 + Smallroom
                                 + ", "
                                 + a.Slr28.Count
-                                + " files, RT60 0.2–0.5 s, direct path at lag 0)"
+                                + " files, RT60 0.2-0.5 s, direct path at lag 0)"
                             : "synthetic (exponential decay)"
                     );
                     w.WriteString(
@@ -1216,22 +1224,23 @@ namespace AbRig
                         w.WriteString("file", k.File);
                         w.WriteString("source", k.Source);
                         w.WriteString("condition", k.Condition);
-                        if (k.Partner != null)
+                        if (k.Twin != null)
                         {
-                            w.WriteString("partner", k.Partner);
-                            w.WriteNumber("rms", k.Rms);
+                            w.WriteString("partner", k.Twin.Partner);
+                            w.WriteNumber("rms", k.Twin.Rms);
                         }
-                        else if (k.Condition != "clean")
+                        else if (k.Measured != null)
                         {
-                            if (k.Response != null)
-                                w.WriteString("response", k.Response);
+                            Measured m = k.Measured;
+                            if (m.Response != null)
+                                w.WriteString("response", m.Response);
                             else
-                                w.WriteNumber("drawnRt60", k.T);
-                            w.WriteNumber("draws", k.Draws);
-                            w.WriteNumber("level", k.Level);
-                            w.WriteNumber("snr", k.Snr);
-                            w.WriteNumber("peak", k.Peak);
-                            w.WriteNumber("rt60", k.Rt60);
+                                w.WriteNumber("drawnRt60", m.DrawnRt60);
+                            w.WriteNumber("draws", m.Draws);
+                            w.WriteNumber("level", m.Level);
+                            w.WriteNumber("snr", m.Snr);
+                            w.WriteNumber("peak", m.Peak);
+                            w.WriteNumber("rt60", m.Rt60);
                         }
                         if (k.Interferer != null)
                         {
@@ -1244,6 +1253,26 @@ namespace AbRig
                     w.WriteEndObject();
                 }
             );
+        }
+
+        // The tree the rig was staged in: the nearest directory holding .git at or above its working directory.
+        internal static string TreeRoot()
+        {
+            string root = Directory.GetCurrentDirectory();
+            while (root != null && !Path.Exists(Path.Combine(root, ".git")))
+                root = Path.GetDirectoryName(root);
+            return root;
+        }
+
+        // bench.sh's --out rule, `.scratch/?*` from the tree's root and no `..` segment.
+        internal static bool UnderScratch(string outDir)
+        {
+            string root = TreeRoot();
+            if (root == null || Array.IndexOf(outDir.Split('/', '\\'), "..") >= 0)
+                return false;
+            string under = Path.Combine(root, ".scratch") + Path.DirectorySeparatorChar;
+            string full = Path.GetFullPath(outDir);
+            return full.StartsWith(under, StringComparison.OrdinalIgnoreCase) && full.Length > under.Length;
         }
 
         internal static int Condition(
@@ -1259,10 +1288,7 @@ namespace AbRig
             string audioRoot
         )
         {
-            if (
-                Array.IndexOf(Path.GetFullPath(outDir).Split('/', '\\'), ".scratch") < 0
-                || Array.IndexOf(outDir.Split('/', '\\'), "..") >= 0
-            )
+            if (!UnderScratch(outDir))
                 throw new JoinedInput.Stop(
                     2,
                     "condition: --out must lie under .scratch/ (the conditioned audio is written there): "
@@ -1290,40 +1316,49 @@ namespace AbRig
                     + " clean only"
             );
 
-            var sources = new double[cases.Count][];
-            for (int i = 0; i < cases.Count; i++)
-                sources[i] = ToDouble(Bench.ReadPcm(Path.Combine(root, cases[i].File)));
-            var speeds = new Dictionary<
-                (JoinedInput.ManifestCase C, int Speed),
-                (double[] S1, (long Start, long End)[] Speech)
-            >();
-            (double[] S1, (long Start, long End)[] Speech) Speed(
+            // Each case's resampled sources live only while its own clips are built; one cache for the run held them all at once.
+            Func<Step, (double[] S1, (long Start, long End)[] Speech)> Speeds(
                 JoinedInput.ManifestCase c,
-                Step step,
                 double[] source
             )
             {
-                if (!speeds.TryGetValue((c, step.Speed), out var s))
+                var bySpeed = new Dictionary<int, (double[] S1, (long Start, long End)[] Speech)>();
+                return step =>
                 {
-                    s = Speeded(c, step, source);
-                    speeds.Add((c, step.Speed), s);
-                }
-                return s;
+                    if (!bySpeed.TryGetValue(step.Speed, out var s))
+                    {
+                        s = Speeded(c, step, source);
+                        bySpeed.Add(step.Speed, s);
+                    }
+                    return s;
+                };
             }
+            double[] Source(JoinedInput.ManifestCase c) =>
+                ToDouble(Bench.ReadPcm(Path.Combine(root, c.File)));
+
             var clips = new Clip[cases.Count, steps.Count];
+            for (int i = 0; i < cases.Count; i++)
+                if (cases[i].Speech.Length > 0)
+                {
+                    var speed = Speeds(cases[i], Source(cases[i]));
+                    for (int j = 0; j < steps.Count; j++)
+                        clips[i, j] = SpeechClip(seed, cases[i], steps[j], speed(steps[j]), a);
+                }
+            var speech = new List<Clip>[steps.Count];
             for (int j = 0; j < steps.Count; j++)
             {
-                var speech = new List<Clip>();
+                speech[j] = new List<Clip>();
                 for (int i = 0; i < cases.Count; i++)
                     if (cases[i].Speech.Length > 0)
-                    {
-                        clips[i, j] = SpeechClip(seed, cases[i], steps[j], Speed(cases[i], steps[j], sources[i]), a);
-                        speech.Add(clips[i, j]);
-                    }
-                for (int i = 0; i < cases.Count; i++)
-                    if (cases[i].Speech.Length == 0)
-                        clips[i, j] = FreeClip(seed, cases[i], steps[j], Speed(cases[i], steps[j], sources[i]).Speech, speech, a);
+                        speech[j].Add(clips[i, j]);
             }
+            for (int i = 0; i < cases.Count; i++)
+                if (cases[i].Speech.Length == 0)
+                {
+                    var speed = Speeds(cases[i], Source(cases[i]));
+                    for (int j = 0; j < steps.Count; j++)
+                        clips[i, j] = FreeClip(seed, cases[i], steps[j], speed(steps[j]).Speech, speech[j], a);
+                }
 
             var written = new List<(Clip K, JoinedInput.ManifestCase C)>();
             for (int i = 0; i < cases.Count; i++)
@@ -1332,10 +1367,10 @@ namespace AbRig
             foreach (JoinedInput.ManifestCase n in negatives.Cases)
             {
                 short[] pcm = Bench.ReadPcm(Path.Combine(root, n.File));
-                double[] source = ToDouble(pcm);
+                var speed = Speeds(n, ToDouble(pcm));
                 written.Add((Clean(n, pcm), n));
                 foreach (Step step in steps)
-                    written.Add((SpeechClip(seed, n, step, Speed(n, step, source), a), n));
+                    written.Add((SpeechClip(seed, n, step, speed(step), a), n));
             }
             var noiseOnly = new JoinedInput.ManifestCase
             {
@@ -2047,7 +2082,7 @@ namespace AbRig
             var c53 = new JoinedInput.ManifestCase { Name = "c.wav", Speech = Array.Empty<(long Start, long End)>() };
             Clip twin53 = FreeClip(7, c53, s53, Speeded(c53, s53, new double[300]).Speech, new List<Clip> { alone53 }, a53);
             double[] n53 = Interferer(7, twin53.File, s53, alone53.Y.Length, null, a53, out _, out _);
-            double k53 = alone53.NoiseRms / Rms(n53);
+            double k53 = alone53.Measured.NoiseRms / Rms(n53);
             var scaled53 = new double[n53.Length];
             bool same53 = twin53.Y.Length == n53.Length;
             for (int i = 0; i < n53.Length; i++)
@@ -2055,12 +2090,12 @@ namespace AbRig
                 scaled53[i] = k53 * n53[i];
                 same53 &= i < twin53.Y.Length && twin53.Y[i] == Math.Round(scaled53[i] * 32768);
             }
-            double e53 = Math.Abs(Rms(scaled53) - alone53.NoiseRms);
-            Expect("53", "FreeClip twin: k n samples, RMS = partner's 1e-9", (same53 ? "same" : "differs") + " " + (e53 <= 1e-9 ? "within" : "error " + R(e53)) + " " + twin53.Partner, "same within a__s1.0-snr20.wav");
+            double e53 = Math.Abs(Rms(scaled53) - alone53.Measured.NoiseRms);
+            Expect("53", "FreeClip twin: k n samples, RMS = partner's 1e-9", (same53 ? "same" : "differs") + " " + (e53 <= 1e-9 ? "within" : "error " + R(e53)) + " " + twin53.Twin.Partner, "same within a__s1.0-snr20.wav");
 
             SpeechClip(7, caseB, s53, Speeded(caseB, s53, x53), a53);
             Clip after54 = SpeechClip(7, caseA, s53, Speeded(caseA, s53, x53), a53);
-            Clip listed54 = default;
+            Clip listed54 = null;
             foreach (JoinedInput.ManifestCase c54 in new[] { caseA, caseB })
             {
                 Clip k54 = SpeechClip(7, c54, s53, Speeded(c54, s53, x53), a53);
@@ -2084,6 +2119,9 @@ namespace AbRig
             Expect("55", "SpeechClip at 0.9, 1.1: Scale of each bound", string.Join(", ", parts55), "s0.9-snr20: 2667-8000, s1.1-snr20: 2182-6545");
 
             Expect("56", "Outside at a game step: SIR", Outside("toy", Steps("game-sir10", true)[0], 9.2, 0.2, 0.3), "condition: clip \"toy\": realized SIR 9.200 dB at step game-sir10: outside F2");
+
+            string deep57 = Path.Combine(TreeRoot(), "Planning~", ".scratch", "x");
+            Expect("57", "Condition: --out a .scratch below the tree's root", Bench.Caught(() => Condition(null, null, null, null, null, deep57, null, null, null, null).ToString(CultureInfo.InvariantCulture)), "stop 2: condition: --out must lie under .scratch/ (the conditioned audio is written there): " + deep57);
 
             if (negatives != null)
                 PhraseList(negatives, pin, slots, commands);

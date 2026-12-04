@@ -798,7 +798,16 @@ namespace AbRig
         // `label` opens the stop's text, which names what was not an array of strings.
         static string[] ParseGrammar(string grammarJson, string label)
         {
-            using (JsonDocument doc = JsonDocument.Parse(grammarJson))
+            JsonDocument parsed;
+            try
+            {
+                parsed = JsonDocument.Parse(grammarJson);
+            }
+            catch (JsonException)
+            {
+                throw new JoinedInput.Stop(2, label + " JSON is not an array of strings");
+            }
+            using (JsonDocument doc = parsed)
             {
                 JsonElement root = doc.RootElement;
                 if (root.ValueKind == JsonValueKind.Array)
