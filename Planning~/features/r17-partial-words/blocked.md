@@ -1,5 +1,7 @@
 # BLOCKED: r17-partial-words, 2026-12-04
 
+*Resolved 2026-12-04T13:11Z: the human passed A17 on the Quest; the trail's ruling row holds the words. The build went on to the landing.*
+
 ## Now, 2026-12-04T09:25Z: ready but for A17
 
 Every criterion but A17 is proven on this branch. The trail's rows from 08:33Z on hold the commands and outputs; landing.md and findings.md summarise them. The independent review gave REVIEW VERDICT: ACCEPT, and the A19 judge gave A19 VERDICT: PASS. The full check is green.

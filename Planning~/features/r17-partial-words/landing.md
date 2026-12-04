@@ -29,7 +29,7 @@
 - **A19.** The independent judge: PASS.
 - **Review.** The independent review: ACCEPT.
 - **Full check.** Green.
-- **A17.** Held for the Quest.
+- **A17.** Passed by the human on the Quest 3, 2026-12-04: mic capture, doff and the Meta menu each resumed, no new bridge error in logcat.
 
 **Look-list.** `.scratch/r17-partial-words/clean/partial-probe.md` (gated beside ungated, decoder cost); findings.md's "What the gated runs show" and "Resolution".
 
