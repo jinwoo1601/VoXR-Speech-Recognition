@@ -10,6 +10,7 @@ import argparse
 import hashlib
 import importlib.metadata
 import json
+import math
 import shutil
 import sys
 import tempfile
@@ -141,7 +142,8 @@ def scaled(x, num, den=10):
 
 
 def resampled(src, num, ks, den=10):
-    # BenchConditions.Resample at the output samples ks, so the render sees what the speed stage will.
+    # BenchConditions.Resample at the output samples ks, so the render sees what the speed stage will:
+    # its product order, and a sequential sum (cumsum), since numpy's pairwise sum rounds differently.
     c = min(1.0, den / num)
     w = 32 / c
     x = ks * num / den
@@ -149,8 +151,8 @@ def resampled(src, num, ks, den=10):
     ok = (j >= 0) & (j <= len(src) - 1) & (j <= np.floor(x + w)[:, None])
     t = x[:, None] - j
     cw = np.cos(np.pi * t / w)
-    taps = c * np.sinc(c * t) * (0.42 + 0.5 * cw + 0.08 * (2 * cw * cw - 1))
-    return np.where(ok, src[np.clip(j, 0, len(src) - 1)] * taps, 0.0).sum(axis=1)
+    terms = src[np.clip(j, 0, len(src) - 1)] * c * np.sinc(c * t) * (0.42 + 0.5 * cw + 0.08 * (2 * cw * cw - 1))
+    return np.cumsum(np.where(ok, terms, 0.0), axis=1)[:, -1]
 
 
 def unstable(pcm, end):
@@ -276,6 +278,24 @@ def toy_pcm(tail):
     return np.round(x * 32767.0).astype(np.int64)
 
 
+def rig_resampled(src, num, ks, den=10):
+    # BenchConditions.Resample transcribed sample by sample, the reference the vectorized resampled() must equal bitwise.
+    c = min(1.0, den / num)
+    w = 32 / c
+    out = []
+    for k in ks:
+        x = (int(k) * num) / den
+        total = 0.0
+        for j in range(max(0, math.ceil(x - w)), min(len(src) - 1, math.floor(x + w)) + 1):
+            t = x - j
+            z = c * t
+            sinc = 1.0 if z == 0 else math.sin(math.pi * z) / (math.pi * z)
+            cw = math.cos(math.pi * t / w)
+            total += float(src[j]) * c * sinc * (0.42 + 0.5 * cw + 0.08 * (2 * cw * cw - 1))
+        out.append(total)
+    return out
+
+
 def toy_g2p(text):
     return None, [types.SimpleNamespace(text=w, phonemes=None if w == "pdc" else "x")
                   for w in text.split()]
@@ -294,6 +314,7 @@ def self_check(live):
     positives, negatives = voiced_set()
     paused, _ = voiced_set(pauses=True)
     corpus = json.loads((HERE / "audio" / "manifest.json").read_text(encoding="utf-8"))["cases"]
+    noise = np.random.default_rng(7).integers(-20000, 20000, 600) / 32768.0
     toys = [
         ("unspoken open", lambda: unspoken([("open", "ˈOpən")]), []),
         ("unspoken None", lambda: unspoken([("zorblax", None)]), ["zorblax"]),
@@ -328,6 +349,10 @@ def self_check(live):
         ("speed stage keeps a sharp end", lambda: unstable(toy_pcm(0.0), L + 4800), []),
         ("speed stage loses a Nyquist tail at 1.1",
          lambda: [v for v, d in unstable(toy_pcm(0.0105), L + 4800 + 3000)], [1.1]),
+        ("speed stage sums as the rig's Resample, bitwise",
+         lambda: [f for f in SPEEDS
+                  if resampled(noise, f, np.arange(500)).tolist() != rig_resampled(noise, f, range(500))],
+         []),
         ("gate leaves a noise-floor case",
          lambda: gated({"noiseFloorDbfs": -60}, np.array([0.5, 0.009])).tolist(), [0.5, 0.009]),
         ("tempo as ruled", lambda: [str(TEMPO.get(v, 1.0)) for v in IDS],
