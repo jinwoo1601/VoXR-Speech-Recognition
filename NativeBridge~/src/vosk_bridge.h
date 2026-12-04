@@ -79,9 +79,10 @@ VOSK_BRIDGE_EXPORT int vosk_bridge_get_frontend_stats(uint64_t* out_input_sample
 
 // Internal, for the bench and tests only: per-word start, end and conf on every
 // partial (vosk_recognizer_set_partial_words). Off at init; kept across reset and
-// set_grammar until set again; cleared by destroy. Partials are still queued
-// only when their "partial" text changes, so the delivered texts are the same
-// either way. Returns NOT_INITIALISED, ALREADY_RUNNING or OK.
+// set_grammar until set again; cleared by destroy. Partials are queued only when
+// their "partial" text changes. vosk takes a words-on partial's text from its
+// lagging lattice, so the delivered texts differ from the switch-off stream.
+// Returns NOT_INITIALISED, ALREADY_RUNNING or OK.
 VOSK_BRIDGE_EXPORT int vosk_bridge_set_partial_words(int enabled);
 
 // Internal, for the bench only: when enabled, every partial-result call runs
