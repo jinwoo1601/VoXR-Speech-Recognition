@@ -151,6 +151,26 @@ namespace VoXR
             return ParseStringValue(json, 0, json.Length, key);
         }
 
+        // The "partial" value of a partial result, still escaped; the whole json where it
+        // has none. Partial words change the rest of the json on every decode, so the
+        // Editor backend's dedupe keys on this, as vosk_bridge.cpp's partial_text does.
+        internal static ReadOnlySpan<byte> PartialText(ReadOnlySpan<byte> json)
+        {
+            int keyIdx = json.IndexOf(KeyPartial.AsSpan());
+            if (keyIdx < 0) return json;
+
+            int colonIdx = IndexOf(json, (byte)':', keyIdx + KeyPartial.Length);
+            if (colonIdx < 0) return json;
+
+            int openQuote = IndexOf(json, (byte)'"', colonIdx + 1);
+            if (openQuote < 0) return json;
+
+            int i = openQuote + 1;
+            while (i < json.Length && json[i] != (byte)'"')
+                i += json[i] == (byte)'\\' ? 2 : 1;
+            return json.Slice(openQuote + 1, Math.Min(i, json.Length) - openQuote - 1);
+        }
+
         // Wrapping the IndexOf on a slice keeps the absolute index correct — without
         // this helper we would silently return a relative index inside the slice and
         // every caller would need to add `start` back, which is easy to forget.

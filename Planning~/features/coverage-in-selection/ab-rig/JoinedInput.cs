@@ -56,6 +56,10 @@ namespace AbRig
             internal readonly List<DumpResult> Results = new List<DumpResult>();
             internal List<(long End, long Due, long Made)> Pushes;
             internal List<(long Consumed, long At, long Pushed)> Reads;
+
+            // A --partial-words harness run's paired partial-call times, words off and on.
+            internal List<long> PartialOffNs;
+            internal List<long> PartialOnNs;
         }
 
         internal sealed class DumpResult
@@ -80,6 +84,7 @@ namespace AbRig
             internal string[] Grammar;
             internal string ModelConf;
             internal long? Pace;
+            internal bool PartialWords;
             internal readonly List<DumpCase> Cases = new List<DumpCase>();
         }
 
@@ -218,6 +223,12 @@ namespace AbRig
                     )
                         dump.ModelConf = Str(rec, "modelConf", where);
                     Int(rec, "ringCapacity", where);
+                    if (rec.TryGetProperty("partialWords", out JsonElement partialWords))
+                    {
+                        if (partialWords.ValueKind != JsonValueKind.True)
+                            throw new Stop(2, where + ": `partialWords` is not true");
+                        dump.PartialWords = true;
+                    }
                     if (pace.HasValue)
                     {
                         if (rec.TryGetProperty("pace", out _))
@@ -407,6 +418,18 @@ namespace AbRig
                         JsonElement errors = Arr(rec, "errors", where);
                         if (errors.GetArrayLength() > 0)
                             open.Failures.Add("`errors` " + errors.GetRawText());
+                        if (dump.PartialWords)
+                        {
+                            open.PartialOffNs = Longs(rec, "partialOffNs", where);
+                            open.PartialOnNs = Longs(rec, "partialOnNs", where);
+                            if (open.PartialOffNs.Count != open.PartialOnNs.Count)
+                                throw new Stop(
+                                    2,
+                                    where + ": `partialOffNs` and `partialOnNs` differ in length"
+                                );
+                        }
+                        else if (rec.TryGetProperty("partialOffNs", out _) || rec.TryGetProperty("partialOnNs", out _))
+                            throw new Stop(2, where + ": partial-call times without `partialWords` in the header");
                         if (pace > 0)
                         {
                             open.Pushes = Triples(rec, "pushes", where);
@@ -948,6 +971,18 @@ namespace AbRig
                 result[i++] = e.GetString();
             }
             return result;
+        }
+
+        static List<long> Longs(JsonElement obj, string key, string where)
+        {
+            var list = new List<long>();
+            foreach (JsonElement e in Arr(obj, key, where).EnumerateArray())
+            {
+                if (e.ValueKind != JsonValueKind.Number || !e.TryGetInt64(out long v) || v < 0)
+                    throw new Stop(2, where + ": `" + key + "` holds a non-count");
+                list.Add(v);
+            }
+            return list;
         }
 
         static List<(long, long, long)> Triples(JsonElement obj, string key, string where)

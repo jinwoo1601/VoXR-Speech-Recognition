@@ -13,6 +13,12 @@
 #include <chrono>
 #include <cmath>
 #include <algorithm>
+#include <mutex>
+#include <string_view>
+#include <vector>
+#if !defined(_WIN32)
+#include <time.h>
+#endif
 #include "logging.h"
 
 // --- Static global state (singleton bridge) ---
@@ -46,7 +52,22 @@ static std::atomic<float> g_input_level{0.0f};
 
 static std::string       g_last_error;
 static std::string       g_last_partial;
+static bool              g_partial_seen = false;
 static QueuedResult      g_current_result;
+
+// Written only while the recognition thread is stopped (the setters refuse a
+// running bridge), so the loop reads them without a lock.
+static bool              g_partial_words  = false;
+static bool              g_partial_timing = false;
+static uint64_t          g_partial_calls  = 0;
+static std::string       g_partial_json;
+
+struct PartialTiming {
+    int64_t off_ns;
+    int64_t on_ns;
+};
+static std::mutex                 g_timing_mutex;
+static std::vector<PartialTiming> g_timings;
 
 // Bridge timing: input samples the loop has read this session (reset at each
 // session start, held after stop for vosk_bridge_get_consumed), decoder
@@ -66,6 +87,77 @@ static void reset_pipeline() {
     g_ring_buffer.Reset();
     g_result_queue.Clear();
     g_last_partial.clear();
+    g_partial_seen = false;
+}
+
+// The "partial" value of a partial result, still escaped; the whole json where
+// it has none. Partial words change the json on every decode, so the dedupe
+// keys on this.
+static std::string_view partial_text(std::string_view json) {
+    constexpr std::string_view key = "\"partial\"";
+    auto space = [&](size_t i) {
+        while (i < json.size() && (json[i] == ' ' || json[i] == '\n' || json[i] == '\r' || json[i] == '\t'))
+            ++i;
+        return i;
+    };
+    for (size_t at = json.find(key); at != std::string_view::npos; at = json.find(key, at + 1)) {
+        size_t i = space(at + key.size());
+        if (i >= json.size() || json[i] != ':')
+            continue;
+        i = space(i + 1);
+        if (i >= json.size() || json[i] != '"')
+            continue;
+        size_t start = ++i;
+        while (i < json.size() && json[i] != '"')
+            i += json[i] == '\\' ? 2 : 1;
+        return json.substr(start, std::min(i, json.size()) - start);
+    }
+    return json;
+}
+
+// The Android link resolves the C++ runtime against libvosk.so's exports, which
+// lack std::chrono::steady_clock::now, so the timer reads the clock directly there.
+static int64_t now_ns() {
+#if defined(_WIN32)
+    return std::chrono::duration_cast<std::chrono::nanoseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count();
+#else
+    timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return static_cast<int64_t>(ts.tv_sec) * 1000000000 + ts.tv_nsec;
+#endif
+}
+
+static const char* partial_result() {
+    if (!g_partial_timing)
+        return vosk_recognizer_partial_result(g_recognizer);
+
+    const bool on_first = (g_partial_calls++ & 1u) != 0u;
+    PartialTiming timing{};
+    const char* kept = nullptr;
+    for (int pass = 0; pass < 2; ++pass) {
+        const bool on = (pass == 0) == on_first;
+        vosk_recognizer_set_partial_words(g_recognizer, on ? 1 : 0);
+        const int64_t t0 = now_ns();
+        const char* json = vosk_recognizer_partial_result(g_recognizer);
+        const int64_t ns = now_ns() - t0;
+        (on ? timing.on_ns : timing.off_ns) = ns;
+        if (on == g_partial_words && json) {
+            g_partial_json = json;
+            kept = g_partial_json.c_str();
+        }
+    }
+    vosk_recognizer_set_partial_words(g_recognizer, g_partial_words ? 1 : 0);
+    {
+        std::lock_guard<std::mutex> lock(g_timing_mutex);
+        g_timings.push_back(timing);
+    }
+    return kept;
+}
+
+static void configure_recognizer() {
+    vosk_recognizer_set_words(g_recognizer, 1);
+    vosk_recognizer_set_partial_words(g_recognizer, g_partial_words ? 1 : 0);
 }
 
 static void publish_frontend_stats() {
@@ -140,9 +232,11 @@ static void recognition_loop() {
                 else
                     LOGE("vosk_recognizer_result returned NULL");
             } else {
-                const char* json = vosk_recognizer_partial_result(g_recognizer);
-                if (json && json != g_last_partial) {
-                    g_last_partial = json;
+                const char* json = partial_result();
+                const std::string_view text = json ? partial_text(json) : std::string_view();
+                if (json && (!g_partial_seen || text != g_last_partial)) {
+                    g_last_partial.assign(text);
+                    g_partial_seen = true;
                     g_result_queue.Push(std::string(json), false,
                                         g_consumed.load(std::memory_order_relaxed),
                                         g_session_origin);
@@ -240,7 +334,9 @@ int vosk_bridge_init(const char* model_path, float sample_rate,
         return VOSK_BRIDGE_ERR_MODEL_LOAD_FAILED;
     }
 
-    vosk_recognizer_set_words(g_recognizer, 1);
+    g_partial_words = false;
+    g_partial_timing = false;
+    configure_recognizer();
 
     try {
         g_frontend = std::make_unique<voxr::FrontEnd>(mic_gain_target_db);
@@ -288,6 +384,13 @@ void vosk_bridge_destroy() {
     g_frontend->Reset();
     publish_frontend_stats();
     reset_pipeline();
+
+    g_partial_words = false;
+    g_partial_timing = false;
+    {
+        std::lock_guard<std::mutex> lock(g_timing_mutex);
+        g_timings.clear();
+    }
 
     g_initialised.store(false, std::memory_order_release);
     LOGI("Bridge destroyed");
@@ -392,10 +495,49 @@ int vosk_bridge_set_grammar(const char* grammar_json) {
         return VOSK_BRIDGE_ERR_MODEL_LOAD_FAILED;
     }
 
-    vosk_recognizer_set_words(g_recognizer, 1);
+    configure_recognizer();
 
     LOGI("Grammar %s", (grammar_json && grammar_json[0] != '\0') ? "applied" : "cleared");
     return VOSK_BRIDGE_OK;
+}
+
+static int check_stopped() {
+    if (!g_initialised.load(std::memory_order_acquire))
+        return VOSK_BRIDGE_ERR_NOT_INITIALISED;
+    if (g_running.load(std::memory_order_acquire))
+        return VOSK_BRIDGE_ERR_ALREADY_RUNNING;
+    return VOSK_BRIDGE_OK;
+}
+
+int vosk_bridge_set_partial_words(int enabled) {
+    int rc = check_stopped();
+    if (rc != VOSK_BRIDGE_OK)
+        return rc;
+    g_partial_words = enabled != 0;
+    configure_recognizer();
+    return VOSK_BRIDGE_OK;
+}
+
+int vosk_bridge_set_partial_timing(int enabled) {
+    int rc = check_stopped();
+    if (rc != VOSK_BRIDGE_OK)
+        return rc;
+    g_partial_timing = enabled != 0;
+    g_partial_calls = 0;
+    return VOSK_BRIDGE_OK;
+}
+
+int vosk_bridge_take_partial_timings(int64_t* out_off_ns, int64_t* out_on_ns, int capacity) {
+    if (!out_off_ns || !out_on_ns || capacity <= 0)
+        return 0;
+    std::lock_guard<std::mutex> lock(g_timing_mutex);
+    const size_t n = std::min(g_timings.size(), static_cast<size_t>(capacity));
+    for (size_t i = 0; i < n; ++i) {
+        out_off_ns[i] = g_timings[i].off_ns;
+        out_on_ns[i] = g_timings[i].on_ns;
+    }
+    g_timings.erase(g_timings.begin(), g_timings.begin() + static_cast<std::ptrdiff_t>(n));
+    return static_cast<int>(n);
 }
 
 int vosk_bridge_has_result() {

@@ -10,6 +10,8 @@ using System.Globalization;
 using System.IO;
 using System.Reflection;
 using System.Text;
+using System.Text.Json;
+using VoXR;
 using VoXR.Commands;
 
 namespace AbRig
@@ -59,6 +61,13 @@ namespace AbRig
         )
         {
             internal bool Negative => string.IsNullOrEmpty(Case.ExpectedIntent);
+
+            // The same partials judged with their word confidences (--partial-words); null ungated.
+            internal List<Judged> GatedPartials { get; init; }
+
+            internal float MinConfidence { get; init; }
+
+            internal Probe Gated() => this with { Partials = GatedPartials };
         }
 
         internal enum Class
@@ -217,10 +226,12 @@ namespace AbRig
                 "the staged VoxrCommandRecogniser has no field \"" + name + "\""
             );
 
-        static Judged Judge(
+        // payload is the partial's dump payload when gated, else null.
+        static (Judged Ungated, Judged Gated) Judge(
             string name,
             VoxrCommandRecogniser command,
             string partial,
+            string payload,
             long consumed,
             long rate
         )
@@ -232,14 +243,80 @@ namespace AbRig
                     2,
                     "partial-probe: case \"" + name + "\": no parser at a partial's delivery"
                 );
-            string[] tokens = (buffer.PeekText() + " " + partial).Split(
+            string head = buffer.PeekText();
+            string[] tokens = (head + " " + partial).Split(
                 VoxrCommandParser.SplitSeparator,
                 StringSplitOptions.RemoveEmptyEntries
             );
+            Judged ungated = Verdict(name, command, parser, tokens, null, consumed, rate);
+            if (payload == null)
+                return (ungated, null);
+            int buffered = head.Split(VoxrCommandParser.SplitSeparator, StringSplitOptions.RemoveEmptyEntries).Length;
+            if (buffered != buffer.ConfidenceCount)
+                throw new JoinedInput.Stop(
+                    2,
+                    "partial-probe: case \""
+                        + name
+                        + "\": the buffer holds "
+                        + Int(buffered)
+                        + " tokens but "
+                        + Int(buffer.ConfidenceCount)
+                        + " confidences"
+                );
+            float[] confidence = Confidences(buffer.ConfidenceBuffer, buffered, tokens, PartialWords(name, payload));
+            return (ungated, Verdict(name, command, parser, tokens, confidence, consumed, rate));
+        }
+
+        // The judged text's confidences: the buffer's own, token for token, then each partial
+        // token's word conf as the parser aligns words to tokens; -1 where no word aligns.
+        internal static float[] Confidences(float[] buffer, int buffered, string[] tokens, VoxrWord[] words)
+        {
+            var confidence = new float[tokens.Length];
+            Array.Copy(buffer, confidence, buffered);
+            VoxrCommandParser.FillAlignedConfidence(tokens[buffered..], words, confidence, buffered);
+            return confidence;
+        }
+
+        // `partial_result` of a dump payload; none when the key is absent.
+        internal static VoxrWord[] PartialWords(string name, string payload)
+        {
+            using JsonDocument doc = JsonDocument.Parse(payload);
+            if (!doc.RootElement.TryGetProperty("partial_result", out JsonElement result))
+                return Array.Empty<VoxrWord>();
+            if (result.ValueKind != JsonValueKind.Array)
+                throw new JoinedInput.Stop(2, "partial-probe: case \"" + name + "\": `partial_result` is not an array");
+            var words = new List<VoxrWord>();
+            foreach (JsonElement w in result.EnumerateArray())
+            {
+                if (
+                    !w.TryGetProperty("word", out JsonElement word)
+                    || word.ValueKind != JsonValueKind.String
+                    || !w.TryGetProperty("conf", out JsonElement conf)
+                    || conf.ValueKind != JsonValueKind.Number
+                )
+                    throw new JoinedInput.Stop(
+                        2,
+                        "partial-probe: case \"" + name + "\": a `partial_result` word lacks `word` or `conf`"
+                    );
+                words.Add(new VoxrWord(word.GetString(), conf.GetSingle(), 0f, 0f));
+            }
+            return words.ToArray();
+        }
+
+        static Judged Verdict(
+            string name,
+            VoxrCommandRecogniser command,
+            VoxrCommandParser parser,
+            string[] tokens,
+            float[] confidence,
+            long consumed,
+            long rate
+        )
+        {
             string text = string.Join(" ", tokens);
             EagerCommitVerdict verdict = parser.TryEagerCommit(
                 tokens,
-                null,
+                confidence,
                 command.MinScore,
                 JoinedRecogniser.ReadFloat(command, "minConfidence")
             );
@@ -275,11 +352,14 @@ namespace AbRig
             BenchCurves.Entry e,
             VoxrSlotDefinition[] slots,
             VoxrCommandDefinition[] commands,
-            Action<VoxrCommandRecogniser> setup = null
+            Action<VoxrCommandRecogniser> setup = null,
+            bool gated = false
         )
         {
             JoinedInput.DumpCase d = e.D;
             var partials = new List<Judged>();
+            var gatedPartials = gated ? new List<Judged>() : null;
+            float minConfidence = float.NaN;
             List<JoinedRecogniser.Observation> fires = JoinedRecogniser
                 .RunWorld(
                     e.C.Name,
@@ -289,10 +369,20 @@ namespace AbRig
                     setup,
                     (command, o) =>
                     {
-                        if (!string.IsNullOrWhiteSpace(o.Text))
-                            partials.Add(
-                                Judge(e.C.Name, command, o.Text, d.Results[o.Seq].Consumed.Value, d.SampleRate)
-                            );
+                        if (string.IsNullOrWhiteSpace(o.Text))
+                            return;
+                        minConfidence = JoinedRecogniser.ReadFloat(command, "minConfidence");
+                        JoinedInput.DumpResult r = d.Results[o.Seq];
+                        var (ungated, withWords) = Judge(
+                            e.C.Name,
+                            command,
+                            o.Text,
+                            gated ? r.Payload : null,
+                            r.Consumed.Value,
+                            d.SampleRate
+                        );
+                        partials.Add(ungated);
+                        gatedPartials?.Add(withWords);
                     }
                 )
                 .FindAll(x => x.Kind == "event" && x.Event == "fire");
@@ -333,7 +423,11 @@ namespace AbRig
                 fires.Count == 0
                     ? null
                     : new Fire(Cmd.Of(fires[0].Command), fires[0].FrameTime, fires[0].Command)
-            );
+            )
+            {
+                GatedPartials = gatedPartials,
+                MinConfidence = minConfidence,
+            };
         }
 
         static string Seconds(double v) => v.ToString("0.000", CultureInfo.InvariantCulture) + " s";
@@ -422,12 +516,39 @@ namespace AbRig
             Dictionary<string, JoinedInput.DumpCase> pacedByCase,
             long pace,
             VoxrSlotDefinition[] slots,
-            VoxrCommandDefinition[] commands
+            VoxrCommandDefinition[] commands,
+            bool gated = false
         )
         {
             var probed = new List<(string Label, List<Probe> Probes)>();
+            var costs = new List<(string Label, List<double> Off, List<double> On)>();
             foreach (var (label, entries) in Groups(fast, conditioned, voices, pacedManifest, pacedByCase, pace))
-                probed.Add((label, entries.ConvertAll(e => Observe(label, e, slots, commands))));
+            {
+                var off = new List<double>();
+                var on = new List<double>();
+                foreach (BenchCurves.Entry e in entries)
+                {
+                    if ((e.D.PartialOffNs != null) != gated)
+                        throw new JoinedInput.Stop(
+                            2,
+                            "partial-probe: case \""
+                                + e.C.Name
+                                + "\" ("
+                                + label
+                                + "): "
+                                + (gated
+                                    ? "--partial-words, but the harness ran this clip without --partial-words"
+                                    : "the harness ran this clip with --partial-words, but the probe is ungated")
+                        );
+                    if (gated)
+                    {
+                        off.AddRange(e.D.PartialOffNs.ConvertAll(ns => ns / 1000.0));
+                        on.AddRange(e.D.PartialOnNs.ConvertAll(ns => ns / 1000.0));
+                    }
+                }
+                probed.Add((label, entries.ConvertAll(e => Observe(label, e, slots, commands, null, gated))));
+                costs.Add((label, off, on));
+            }
 
             var sb = new StringBuilder();
             void Line(string text) => sb.Append(text).Append('\n');
@@ -445,9 +566,22 @@ namespace AbRig
                 "**TTS-only, provisional** (adr-0008): a TTS number can stop a change, never prove it; each rate stands beside its gain, never one score, and per group, never pooled."
             );
             Line("");
-            Line(
-                "**Ungated truth re-score** (r17-rescore): the Truth tables judge each would-be fire against the clip's truth, but eager condition 7, the confidence gate, never ran. They do not decide R17's kill: only the gated rerun of r17-partial-words counts (adr-0009)."
-            );
+            if (gated)
+            {
+                Line(
+                    "**Gated truth re-score** (r17-partial-words): the Gated truth tables judge each would-be fire against the clip's truth with eager condition 7, the confidence gate, run at minConfidence "
+                        + MinConfidences(probed)
+                        + ". adr-0009's kill rule reads them: R17 is killed if any group's gated wrong-fire rate is above ~1 %. This report rules nothing."
+                );
+                Line("");
+                Line(
+                    "**Words-on partial stream**: the harness ran with partial words on (`--partial-words`), so every partial here is vosk 0.3.45's words-on partial. Its text comes from the decoder's incrementally determinized lattice, which lags the best path the words-off stream reads: fewer partials, later, and some with other words (r17-partial-words blocked.md). The Truth tables beside the Gated truth tables judge these same words-on partials with no confidences, so the two differ by the gate alone; neither equals the words-off stream's rates."
+                );
+            }
+            else
+                Line(
+                    "**Ungated truth re-score** (r17-rescore): the Truth tables judge each would-be fire against the clip's truth, but eager condition 7, the confidence gate, never ran. They do not decide R17's kill: only the gated rerun of r17-partial-words counts (adr-0009)."
+                );
             Line("");
             Line("## Configuration");
             Line("");
@@ -467,9 +601,14 @@ namespace AbRig
             Line(
                 "- Judged text: the staged recogniser's buffer at the partial's delivery (UtteranceBuffer.PeekText, its finals not yet flushed), then the partial's tokens; minScore and minConfidence as the staged recogniser carries them (Recogniser settings above)."
             );
-            Line(
-                "- Confidence gate bypassed: eager condition 7 (the minConfidence gate) never runs, because the bridge's partials carry text only (vosk_bridge.cpp :143-145) and TryEagerCommit is handed a null word-confidence array; a gated rate needs word-level partials (`set_partial_words`), a bridge change out of scope."
-            );
+            if (gated)
+                Line(
+                    "- Confidence gate: each partial is judged twice. Gated, TryEagerCommit is handed the judged text's word confidences: the buffer's finals' token-aligned confidences (UtteranceBuffer), then the partial's tokens, each given the `conf` of the `partial_result` word VoxrCommandParser.FillAlignedConfidence aligns to it. A token no word aligns to gets -1 (no data), which ComputeConfidence skips, and a matched span with no data at all passes the gate, exactly as the runtime treats a final. Ungated, it is handed a null array, as r17-rescore did."
+                );
+            else
+                Line(
+                    "- Confidence gate bypassed: eager condition 7 (the minConfidence gate) never runs, because the bridge's partials carry text only (vosk_bridge.cpp :143-145) and TryEagerCommit is handed a null word-confidence array; a gated rate needs word-level partials (`set_partial_words`), a bridge change out of scope."
+                );
             Line(
                 "- Partials judged: every non-empty one; a whitespace-only partial counts as empty, is never judged, and neither extends nor breaks a run."
             );
@@ -542,9 +681,45 @@ namespace AbRig
             Line("");
             Line("Non-empty partials judged, side by side: " + string.Join("; ", side) + ".");
 
+            if (gated)
+            {
+                Line("");
+                Line("## Decoder cost, host-only");
+                Line("");
+                Line(
+                    "Host-only: this machine's Windows MSVC build of the bridge, never a Quest figure. Every partial-result call the bridge made for the group's clips (padding included, delivered or not) ran twice on the same decoder state, partial words off and on, alternating which ran first. Times in µs; percentiles nearest-rank."
+                );
+                Line("");
+                var costRows = new List<string[]>();
+                foreach (var (label, off, on) in costs)
+                {
+                    var o = BenchAb.Percentiles(off);
+                    var w = BenchAb.Percentiles(on);
+                    costRows.Add(
+                        new[]
+                        {
+                            label,
+                            Int(o.N),
+                            Micros(o.P50),
+                            Micros(o.P90),
+                            Micros(Max(off)),
+                            Micros(w.P50),
+                            Micros(w.P90),
+                            Micros(Max(on)),
+                        }
+                    );
+                }
+                Table(
+                    new[] { "Group", "Calls (n)", "Off p50", "Off p90", "Off max", "On p50", "On p90", "On max" },
+                    costRows
+                );
+            }
+
             var contradicted = new List<string>();
             var wrongFires = new List<string>();
             var rescued = new List<string>();
+            var gatedWrongFires = new List<string>();
+            var gatedRescued = new List<string>();
             foreach (var (label, probes) in probed)
             {
                 Line("");
@@ -624,21 +799,30 @@ namespace AbRig
                             rescued.Add(Listed(label, s, p, w) + "; truth " + Expected(p));
                     }
                 }
-                Table(
-                    new[]
+                Table(TruthHeader, truthRows);
+
+                if (gated)
+                {
+                    List<Probe> gatedProbes = probes.ConvertAll(p => p.Gated());
+                    Line("");
+                    Line("## Gated truth — " + label);
+                    Line("");
+                    var gatedRows = new List<string[]>();
+                    foreach (Setting s in Settings)
                     {
-                        "Setting",
-                        "Wrong / with a would-be fire (positive clips)",
-                        "Phrases in that denominator",
-                        "Wrong fires the final got right",
-                        "Rescues (final fired nothing or not the truth)",
-                        "Truth gain p50",
-                        "Truth gain p90",
-                        "Truth gain n (right, final fired the same)",
-                        "Negative clips: would-be fires / clips (each wrong)",
-                    },
-                    truthRows
-                );
+                        gatedRows.Add(TruthRow(s, gatedProbes));
+                        foreach (Probe p in gatedProbes)
+                        {
+                            Fire w = s.WouldFire(p);
+                            Scored k = Score(p, w);
+                            if (k.Truth is Truth.Wrong or Truth.NegativeFire)
+                                gatedWrongFires.Add(Listed(label, s, p, w) + "; truth " + Expected(p));
+                            else if (k.Rescue)
+                                gatedRescued.Add(Listed(label, s, p, w) + "; truth " + Expected(p));
+                        }
+                    }
+                    Table(TruthHeader, gatedRows);
+                }
             }
 
             void Listing(string heading, List<string> items)
@@ -654,36 +838,90 @@ namespace AbRig
             Listing("Contradicted clips", contradicted);
             Listing("Wrong fires", wrongFires);
             Listing("Rescues", rescued);
+            if (gated)
+            {
+                Listing("Gated wrong fires", gatedWrongFires);
+                Listing("Gated rescues", gatedRescued);
+            }
 
             Line("");
             Line("## Log");
             Line("");
             Line(
-                "One row per non-empty partial of every probed clip, in delivery order: consumed in samples and as audio time, the judged text, TryEagerCommit's verdict, and for a Commit the command Parse gives that text."
+                "One row per non-empty partial of every probed clip, in delivery order: consumed in samples and as audio time, the judged text, TryEagerCommit's verdict, and for a Commit the command Parse gives that text"
+                    + (gated ? "; then the same with the gate." : ".")
             );
             Line("");
             var log = new List<string[]>();
             foreach (var (label, probes) in probed)
                 foreach (Probe p in probes)
-                    foreach (Judged j in p.Partials)
-                        log.Add(
-                            new[]
-                            {
-                                label,
-                                p.Name,
-                                Int(j.Consumed),
-                                j.Time.ToString("0.000", CultureInfo.InvariantCulture),
-                                j.Text,
-                                j.Verdict.ToString(),
-                                j.Commit == null ? "-" : j.Commit.ToString(),
-                            }
-                        );
-            Table(
-                new[] { "Group", "Case", "Consumed (samples)", "Audio time (s)", "Judged text", "Verdict", "Command" },
-                log
-            );
+                    for (int i = 0; i < p.Partials.Count; i++)
+                    {
+                        Judged j = p.Partials[i];
+                        var row = new List<string>
+                        {
+                            label,
+                            p.Name,
+                            Int(j.Consumed),
+                            j.Time.ToString("0.000", CultureInfo.InvariantCulture),
+                            j.Text,
+                            j.Verdict.ToString(),
+                            j.Commit == null ? "-" : j.Commit.ToString(),
+                        };
+                        if (gated)
+                        {
+                            Judged g = p.GatedPartials[i];
+                            row.Add(g.Verdict.ToString());
+                            row.Add(g.Commit == null ? "-" : g.Commit.ToString());
+                        }
+                        log.Add(row.ToArray());
+                    }
+            var logHeader = new List<string> { "Group", "Case", "Consumed (samples)", "Audio time (s)", "Judged text", "Verdict", "Command" };
+            if (gated)
+                logHeader.AddRange(new[] { "Gated verdict", "Gated command" });
+            Table(logHeader.ToArray(), log);
             return sb.ToString();
         }
+
+        static readonly string[] TruthHeader =
+        {
+            "Setting",
+            "Wrong / with a would-be fire (positive clips)",
+            "Phrases in that denominator",
+            "Wrong fires the final got right",
+            "Rescues (final fired nothing or not the truth)",
+            "Truth gain p50",
+            "Truth gain p90",
+            "Truth gain n (right, final fired the same)",
+            "Negative clips: would-be fires / clips (each wrong)",
+        };
+
+        static string MinConfidences(List<(string Label, List<Probe> Probes)> probed)
+        {
+            var seen = new SortedSet<float>();
+            foreach (var (_, probes) in probed)
+                foreach (Probe p in probes)
+                    if (!float.IsNaN(p.MinConfidence))
+                        seen.Add(p.MinConfidence);
+            if (seen.Count == 0)
+                return "none read (no partial judged)";
+            var shown = new List<string>();
+            foreach (float v in seen)
+                shown.Add(v.ToString("0.00", CultureInfo.InvariantCulture));
+            return string.Join(", ", shown);
+        }
+
+        static double? Max(List<double> values)
+        {
+            double? max = null;
+            foreach (double v in values)
+                if (max == null || v > max)
+                    max = v;
+            return max;
+        }
+
+        static string Micros(double? v) =>
+            v.HasValue ? v.Value.ToString("0.0", CultureInfo.InvariantCulture) + " µs" : "none";
 
         static int Phrases(List<Probe> probes)
         {
@@ -743,6 +981,43 @@ namespace AbRig
                 D = d,
                 Reference = new[] { name },
             };
+        }
+
+        // A toy result with word confidences: a final's `result`, a partial's `partial_result`,
+        // one word per token of the text, each with its conf; Confs null leaves the words out.
+        static BenchCurves.Entry Worded(
+            string name,
+            string intent,
+            params (double At, bool Final, string Text, float[] Confs)[] results
+        )
+        {
+            BenchCurves.Entry e = Toy(
+                name,
+                intent,
+                Array.Empty<string>(),
+                Array.ConvertAll(results, r => (r.At, r.Final, r.Text))
+            );
+            for (int i = 0; i < results.Length; i++)
+            {
+                var (_, final, text, confs) = results[i];
+                if (confs == null)
+                    continue;
+                string[] words = text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                var list = new List<string>();
+                for (int k = 0; k < confs.Length; k++)
+                    list.Add(
+                        "{\"conf\":"
+                            + confs[k].ToString("0.00", CultureInfo.InvariantCulture)
+                            + ",\"end\":0,\"start\":0,\"word\":\""
+                            + words[k]
+                            + "\"}"
+                    );
+                string array = "[" + string.Join(",", list) + "]";
+                e.D.Results[i].Payload = final
+                    ? "{\"result\":" + array + ",\"text\":\"" + text + "\"}"
+                    : "{\"partial\":\"" + text + "\",\"partial_result\":" + array + "}";
+            }
+            return e;
         }
 
         internal static int Check(VoxrSlotDefinition[] slots, VoxrCommandDefinition[] commands)
@@ -1113,6 +1388,121 @@ namespace AbRig
                     )
                 ),
                 "k=1 | 2/5 (40.0 %) | 5 | 1 of 2 wrong would-be fires | 1 of 3 right would-be fires | +0.200 s | +0.400 s | 2 | 1/2"
+            );
+
+            // The gate (r17-partial-words): each partial judged twice, with its word confidences and without.
+            Probe Gate(string name, string intent, params (double, bool, string, float[])[] results) =>
+                Observe("toy", Worded(name, intent, results), slots, commands, bench, gated: true);
+            string Both(Probe p) =>
+                "minConfidence "
+                + p.MinConfidence.ToString("0.00", CultureInfo.InvariantCulture)
+                + "; ungated "
+                + string.Join(" | ", p.Partials.ConvertAll(j => j.Verdict + (j.Commit == null ? "" : " " + j.Commit)))
+                + "; gated "
+                + string.Join(" | ", p.GatedPartials.ConvertAll(j => j.Verdict + (j.Commit == null ? "" : " " + j.Commit)));
+            string Aligned(float[] buffer, int buffered, string text, params (string Word, float Conf)[] words) =>
+                string.Join(
+                    " ",
+                    Array.ConvertAll(
+                        Confidences(
+                            buffer,
+                            buffered,
+                            text.Split(' '),
+                            Array.ConvertAll(words, w => new VoxrWord(w.Word, w.Conf, 0f, 0f))
+                        ),
+                        c => c.ToString("0.00", CultureInfo.InvariantCulture)
+                    )
+                );
+
+            Probe above = Gate(
+                "gate above",
+                "cease_fire",
+                (0.8, false, "cease fire", new[] { 0.9f, 0.8f }),
+                (1.0, true, "cease fire", new[] { 0.9f, 0.8f })
+            );
+            Bench.Expect(
+                "25 gate, every conf above",
+                "A6 every confidence at or above minConfidence: Commit",
+                Both(above),
+                "minConfidence 0.40; ungated Commit cease_fire(); gated Commit cease_fire()"
+            );
+
+            Probe below = Gate(
+                "gate below",
+                "cease_fire",
+                (0.8, false, "cease fire", new[] { 0.9f, 0.2f }),
+                (1.0, true, "cease fire", new[] { 0.9f, 0.8f })
+            );
+            Bench.Expect(
+                "26 gate, one conf below",
+                "A6 one word below minConfidence: no Commit, gated only",
+                Both(below) + " || gated k=1 " + Shown(Named("k=1").WouldFire(below.Gated())),
+                "minConfidence 0.40; ungated Commit cease_fire(); gated None || gated k=1 none"
+            );
+
+            Probe bufferLow = Gate(
+                "buffer low",
+                "cease_fire",
+                (1.0, true, "cease", new[] { 0.3f }),
+                (1.3, false, "fire", new[] { 0.9f }),
+                (1.5, true, "fire", new[] { 0.9f })
+            );
+            Probe bufferHigh = Gate(
+                "buffer high",
+                "cease_fire",
+                (1.0, true, "cease", new[] { 0.9f }),
+                (1.3, false, "fire", new[] { 0.9f }),
+                (1.5, true, "fire", new[] { 0.9f })
+            );
+            Bench.Expect(
+                "27 buffer then partial",
+                "A6 the buffer's final conf, then the partial's, token for token",
+                Both(bufferLow) + " || " + Both(bufferHigh) + " || " + Aligned(new[] { 0.3f }, 1, "cease fire", ("fire", 0.9f)),
+                "minConfidence 0.40; ungated Commit cease_fire(); gated None || minConfidence 0.40; ungated Commit cease_fire(); gated Commit cease_fire() || 0.30 0.90"
+            );
+
+            Probe unaligned = Gate(
+                "unaligned",
+                "cease_fire",
+                (0.8, false, "cease fire", null),
+                (1.0, true, "cease fire", new[] { 0.9f, 0.8f })
+            );
+            Bench.Expect(
+                "28 no confidence",
+                "A6 a token no word aligns to gets -1; a span with none passes",
+                Aligned(new float[0], 0, "cease fire", ("fire", 0.2f))
+                    + " | "
+                    + Aligned(new float[0], 0, "cease fire")
+                    + " | "
+                    + Aligned(new float[0], 0, "cease fire", ("cease", 0.9f), ("hold", 0.1f), ("fire", 0.8f))
+                    + " || "
+                    + Both(unaligned),
+                "-1.00 0.20 | -1.00 -1.00 | 0.90 0.80 || minConfidence 0.40; ungated Commit cease_fire(); gated Commit cease_fire()"
+            );
+
+            Probe plain = Observe(
+                "toy",
+                Worded(
+                    "gate below",
+                    "cease_fire",
+                    (0.8, false, "cease fire", new[] { 0.9f, 0.2f }),
+                    (1.0, true, "cease fire", new[] { 0.9f, 0.8f })
+                ),
+                slots,
+                commands,
+                bench
+            );
+            Bench.Expect(
+                "29 ungated row unchanged",
+                "A6 the ungated row of a gated world is r17-rescore's row",
+                string.Join(" | ", TruthRow(Named("k=1"), new List<Probe> { below }))
+                    + " || "
+                    + string.Join(" | ", TruthRow(Named("k=1"), new List<Probe> { plain }))
+                    + " || gated "
+                    + string.Join(" | ", TruthRow(Named("k=1"), new List<Probe> { below.Gated() })),
+                "k=1 | 0/1 (0.0 %) | 1 | 0 of 0 wrong would-be fires | 0 of 1 right would-be fires | +0.200 s | +0.200 s | 1 | 0/0"
+                    + " || k=1 | 0/1 (0.0 %) | 1 | 0 of 0 wrong would-be fires | 0 of 1 right would-be fires | +0.200 s | +0.200 s | 1 | 0/0"
+                    + " || gated k=1 | 0/0 (no would-be fire) | 0 | 0 of 0 wrong would-be fires | 0 of 0 right would-be fires | none | none | 0 | 0/0"
             );
 
             Console.WriteLine(

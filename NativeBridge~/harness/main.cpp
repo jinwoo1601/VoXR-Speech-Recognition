@@ -66,6 +66,7 @@ struct FixtureOutcome {
     uint64_t frontEndSamples = 0;
     std::string frontEndDigest;
     bool frontEndPass = false;
+    std::vector<int64_t> partialOffNs, partialOnNs;
 };
 
 // Opt-in --dump sink: JSON lines, one record per line, LF only (binary
@@ -89,6 +90,8 @@ struct PacedTrace {
 };
 
 PacedTrace paced;
+
+bool partial_words = false;
 
 int64_t Micros() {
     return std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - paced.t0)
@@ -115,6 +118,10 @@ void DumpCaseEnd(const FixtureOutcome& r) {
     if (paced.chunk != 0) {
         rec["pushes"] = paced.pushes;
         rec["reads"] = paced.reads;
+    }
+    if (partial_words) {
+        rec["partialOffNs"] = r.partialOffNs;
+        rec["partialOnNs"] = r.partialOnNs;
     }
     dump_writer.Write(rec);
 }
@@ -300,6 +307,15 @@ bool SpinConsumed(FixtureOutcome& r) {
     }
 }
 
+void TakePartialTimings(FixtureOutcome& r) {
+    int64_t off[256], on[256];
+    int n = 0;
+    while ((n = vosk_bridge_take_partial_timings(off, on, 256)) > 0) {
+        r.partialOffNs.insert(r.partialOffNs.end(), off, off + n);
+        r.partialOnNs.insert(r.partialOnNs.end(), on, on + n);
+    }
+}
+
 std::string HexDigest(uint64_t digest) {
     char buf[17];
     std::snprintf(buf, sizeof(buf), "%016llx", static_cast<unsigned long long>(digest));
@@ -326,10 +342,13 @@ int RunHarness(int argc, char** argv) {
         else if (arg == "--write-baseline") write_baseline = true;
         else if (arg == "--dump" && i + 1 < argc) { dump_path = argv[++i]; dump_writer.enabled = true; }
         else if (arg == "--paced" && i + 1 < argc) paced_arg = argv[++i];
-        else return Fail("unknown or incomplete argument: " + arg + "\nusage: vosk-bridge-harness --model <dir> --fixtures <dir> --manifest <expectations.json> [--write-baseline] [--dump <file> [--paced <samples>]]");
+        else if (arg == "--partial-words") partial_words = true;
+        else return Fail("unknown or incomplete argument: " + arg + "\nusage: vosk-bridge-harness --model <dir> --fixtures <dir> --manifest <expectations.json> [--write-baseline] [--dump <file> [--paced <samples>]] [--partial-words]");
     }
     if (model_dir.empty() || fixtures_dir.empty() || manifest_path.empty())
         return Fail("--model, --fixtures and --manifest are all required");
+    if (partial_words && write_baseline)
+        return Fail("--partial-words cannot write the baseline");
     if (paced_arg) {
         if (!dump_writer.enabled)
             return Fail("--paced needs --dump");
@@ -446,6 +465,8 @@ int RunHarness(int argc, char** argv) {
         header["decoderRate"] = kDecoderRate;
         if (paced.chunk != 0)
             header["pace"] = paced.chunk;
+        if (partial_words)
+            header["partialWords"] = true;
         dump_writer.Write(header);
     }
 
@@ -526,6 +547,15 @@ int RunHarness(int argc, char** argv) {
         if (rc != VOSK_BRIDGE_OK) {
             vosk_bridge_destroy();
             return Fail("vosk_bridge_set_grammar failed with code " + std::to_string(rc));
+        }
+    }
+    if (partial_words) {
+        rc = vosk_bridge_set_partial_words(1);
+        if (rc == VOSK_BRIDGE_OK)
+            rc = vosk_bridge_set_partial_timing(1);
+        if (rc != VOSK_BRIDGE_OK) {
+            vosk_bridge_destroy();
+            return Fail("enabling partial words failed with code " + std::to_string(rc));
         }
     }
 
@@ -610,6 +640,7 @@ int RunHarness(int argc, char** argv) {
                 DrainResults(r);
                 vosk_bridge_stop();
                 DrainResults(r);
+                TakePartialTimings(r);
                 if (dump_writer.enabled)
                     r.consumed = vosk_bridge_get_consumed();
                 vosk_bridge_reset();

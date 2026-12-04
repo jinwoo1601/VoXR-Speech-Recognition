@@ -60,6 +60,13 @@ namespace AbRig
                         throw new JoinedInput.Stop(2, "--partial-probe: only with --bench run");
                     args = Array.FindAll(args, a => a != "--partial-probe");
                 }
+                bool gated = Array.IndexOf(args, "--partial-words") >= 0;
+                if (gated)
+                {
+                    if (!probe)
+                        throw new JoinedInput.Stop(2, "--partial-words: only with --partial-probe");
+                    args = Array.FindAll(args, a => a != "--partial-words");
+                }
                 if (verb == "partial-check")
                 {
                     if (args.Length != 2)
@@ -339,7 +346,8 @@ namespace AbRig
                     pace,
                     curves,
                     voices,
-                    probe
+                    probe,
+                    gated
                 );
             }
             catch (JoinedInput.Stop stop)
@@ -385,7 +393,8 @@ namespace AbRig
             long pace,
             BenchCurves.Inputs curves,
             BenchVoices.Inputs voices,
-            bool probe
+            bool probe,
+            bool gated
         )
         {
             reading = reportPath;
@@ -636,7 +645,8 @@ namespace AbRig
                     pacedByCase,
                     pace,
                     slots,
-                    commands
+                    commands,
+                    gated
                 )
                 : null;
 
