@@ -2,7 +2,7 @@
 slug: bpm-2
 kind: deferral
 route: light-lane
-status: open
+status: taken bench-tidy
 checked: 2026-11-09
 raised: 2026-11-09; the 1.x STATUS ## Deferred row BPM-2, moved by migrate
 title: bench-paced-mode CONV-1 residue: `ab-rig/Bench.cs` :4 Owns lists `Bench.Prelude (sealed class)` with no visibility

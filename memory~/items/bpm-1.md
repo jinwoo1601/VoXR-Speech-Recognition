@@ -2,7 +2,7 @@
 slug: bpm-1
 kind: deferral
 route: light-lane
-status: open
+status: taken bench-tidy
 checked: 2026-11-09
 raised: 2026-11-09; the 1.x STATUS ## Deferred row BPM-1, moved by migrate
 title: bench-paced-mode GAP-1 residue: no durable toy for `CheckMatched` aggregation, the `Paired` stop or `Assemble`/`Build...

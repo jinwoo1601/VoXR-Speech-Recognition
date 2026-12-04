@@ -2,7 +2,7 @@
 slug: bcn-3
 kind: deferral
 route: light-lane
-status: open
+status: taken bench-tidy
 checked: 2026-11-10
 raised: 2026-11-10; the 1.x STATUS ## Deferred row BCN-3, moved by migrate
 title: bench-conditions F2 fix: the resample cache keeps every resampled source alive through `Condition()`, ~0.3 GB with th...

@@ -2,7 +2,7 @@
 slug: bench-voices-follow-up-6
 kind: deferral
 route: untriaged
-status: open
+status: taken bench-tidy
 checked: 2026-12-02
 raised: 2026-12-02; bench-voices landing note
 title: `--out` guard: `BenchVoices.OutCheck` accepts `.scratch` anywhere in the path, which is weaker than `bench.sh`'s `.scrat
