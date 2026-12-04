@@ -37,7 +37,7 @@ Each group is read on its own; this lists where the groups stand, it does not po
 - **Negative clips.** No negative clip drew a would-be fire at any setting in any run: clean and paced 0/1, each condition 0/32, condition clean 0/16, each voice 0/16.
 - **Wrong fires the final got right.** 0 of 1 in condition s0.9-snr5; no other group has a wrong fire.
 - **Rescues.** Condition s1.0-snr5, 2/9 at k=1 and T=100 ms, 0/7 at T=200 ms; voice am_fenrir, 1/13 at k=1, T=100 ms and T=200 ms. Every other group: 0 rescues.
-- **Gains.** At k=1 the truth gain's p50 runs from +0.512 s (condition s1.1-snr10) to +0.944 s (voice af_heart, af_bella, am_fenrir), each with its own n in the tables below. No gain is claimed proven.
+- **Gains.** At k=1 the truth gain's p50 runs from +0.512 s (condition s1.1-snr10, n=11) to +0.944 s (voice af_heart n=12, af_bella n=13, am_fenrir n=12). No gain is claimed proven.
 
 ## What the probe's four contradictions are, against the truth
 
@@ -78,7 +78,7 @@ One wrong fire moves a rate by 1/b of its denominator b. The denominators in the
 | 7 | 14.3 % |
 | 1 | 100.0 % |
 
-So 1 % is not resolvable on any of these denominators: the clean and paced groups' 0/36 cannot tell a true rate under 1 % from one at 2.8 %, and each condition or voice group's 0/7 to 0/14 cannot tell it from 7 % to 14 %. Significance is counted per phrase (R6-evaluation-methodology :198), and no denominator here holds more than 15 phrases. The grid and voice runs widen the evidence across groups, but by rule they are never pooled into one denominator.
+So 1 % is not resolvable on any of these denominators: the clean and paced groups' 0/36 (15 phr) cannot tell a true rate under 1 % from one at 2.8 %; each condition or voice group's denominator at k=1 and the T settings, 7 to 14 clips with as many phrases, cannot tell it from 7 % to 14 %; and k=2's 0/1 (1 phr) resolves nothing. Significance is counted per phrase (R6-evaluation-methodology :198), and no denominator here holds more than 15 phrases. The grid and voice runs widen the evidence across groups, but by rule they are never pooled into one denominator.
 
 ## The tables, per run
 
