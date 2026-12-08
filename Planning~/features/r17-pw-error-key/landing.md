@@ -22,7 +22,7 @@ A bridge error payload that doesn't begin with `{"error":` would no longer raise
 ## How it was proven
 
 - Red first. On the unfixed code, PlayMode ran 809 tests with 3 failures. The failures were exactly the three "error"-word tests, each with a spurious `RingBufferOverflow`. The two bridge-error cases passed.
-- Green. The project's full check passed on the pull request's head (FULLCHECK).
+- Green. The full check passed on the fix commit with EditMode 242/242 and PlayMode 809/809. It was run again on the pull request's head, whose result is in the trail's report row.
 - An independent opus reviewer, briefed from the item and the diff, returned APPROVE with no blocking findings. Its non-blocking note about a wrong comment was fixed: libvosk's empty-final shortcut `{"text": ""}` does not start with `{\n`. Its other note was left as is: `OnFinalResult` is named in the changelog but not asserted, and it fires from the same call as `OnResult`.
 
 ## Follow-ups
