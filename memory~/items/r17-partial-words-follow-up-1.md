@@ -2,7 +2,7 @@
 slug: r17-partial-words-follow-up-1
 kind: deferral
 route: untriaged
-status: open
+status: taken r17-pw-issues
 checked: 2026-12-04
 raised: 2026-12-04; r17-partial-words landing note
 title: `vosk_bridge_set_partial_words` and `vosk_bridge_set_partial_timing` (`NativeBridge~/src/vosk_bridge.cpp:512`) pass a nu

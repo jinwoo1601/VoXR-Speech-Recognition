@@ -2,7 +2,7 @@
 slug: r17-partial-words-follow-up-2
 kind: deferral
 route: untriaged
-status: open
+status: taken r17-pw-issues
 checked: 2026-12-04
 raised: 2026-12-04; r17-partial-words landing note
 title: `VoxrSpeechRecogniser.DispatchJsonResult` (`Runtime/VoxrSpeechRecogniser.cs:653`) treats any JSON containing the string
