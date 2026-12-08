@@ -23,8 +23,9 @@ namespace VoXR
         internal static readonly byte[] KeyEnd     = Encoding.UTF8.GetBytes("\"end\"");
         internal static readonly byte[] KeyWord    = Encoding.UTF8.GetBytes("\"word\"");
         internal static readonly byte[] KeyCode    = Encoding.UTF8.GetBytes("\"code\":");
-        // The bridge's own error payloads start with this; libvosk's output starts with
-        // "{\n" and spaces every colon, so a recognised word "error" never matches.
+        // The bridge's own error payloads start with this. libvosk's top-level keys are
+        // text, result, partial, partial_result and alternatives, never error, so a
+        // recognised word "error" never matches.
         internal static readonly byte[] ErrorPrefix = Encoding.UTF8.GetBytes("{\"error\":");
 
         [ThreadStatic] static byte[] _unescapeBuffer;
