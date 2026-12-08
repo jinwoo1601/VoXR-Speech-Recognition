@@ -1,6 +1,6 @@
 # STATUS — VoXR-Speech-Recognition
 
-updated: 2026-12-04
+updated: 2026-12-09
 
 ## Current
 
@@ -8,3 +8,6 @@ updated: 2026-12-04
 - **`lab-next-level-probes`**: (lab, marker branch, never checked out): Phase B probes in `.scratch/lab-next-level-probes/`; next: probe plan.
 - **`release`**: held by the human 2026-10-13 (RSE-1 first when it resumes; `2.1.0` proposed).
 - **`plan`**: next-level rulings (`Planning~/research/2026-09-05-next-level/05-rulings.md`): A done; B probes none run; C: R1 merged, audio bench 5/5 merged (PR #206 last), R5 human (held: not to start until the human says) and R4 negative corpora not started; D: R11, R15+R14 merged; R17 instrumented (PR #215), designed (PR #216), rescored (PR #217), partial words (PR #218), parked until R5; R12, R22, R41, R30, model download-on-demand not started.
+- **`r17-pw-issues`**: entry explore · kind development · branch worktree-r17-pw-issues · tree D:/Workspace/VoXR-Speech-Recognition/.claude/worktrees/r17-pw-issues · trail Planning~/features/r17-pw-issues/trail.md · session 03a0d0c3-7d3d-431f-a2e6-0cd534b56f67
+- **`issue-219-two-as-to`**: entry explore · kind development · branch worktree-issue-219-two-as-to · tree D:/Workspace/VoXR-Speech-Recognition/.claude/worktrees/issue-219-two-as-to · trail Planning~/features/issue-219-two-as-to/trail.md · session 662dab12-cacb-45f3-a042-beba9cc37ca9
+- **`issue-208-bench-inputs`**: entry explore · kind development · branch worktree-issue-208-bench-inputs · tree D:/Workspace/VoXR-Speech-Recognition/.claude/worktrees/issue-208-bench-inputs · trail Planning~/features/issue-208-bench-inputs/trail.md · session 3fd40d40-5302-4fa6-bc92-fcc6f477c351
