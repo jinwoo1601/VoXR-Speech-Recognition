@@ -1,8 +1,8 @@
 ---
 type: system
 topic: sound-alike-matching
-status: draft
-locked: <set at G1: the date and the human's word, quoted>
+status: locked
+locked: 2026-12-09 "Lock it"
 updated: 2026-12-09
 sources:
   - Planning~/features/issue-219-two-as-to/trail.md (the human's "Go for design doc", 2026-12-09)
