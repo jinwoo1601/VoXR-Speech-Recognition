@@ -548,6 +548,20 @@ int RunHarness(int argc, char** argv) {
             vosk_bridge_destroy();
             return Fail("vosk_bridge_set_grammar failed with code " + std::to_string(rc));
         }
+        // libvosk 0.3.45 returns NULL from vosk_recognizer_new_grm for an array holding a
+        // non-string. The bridge must refuse it and keep the grammar it had, which every
+        // case below then decodes under.
+        rc = vosk_bridge_set_grammar("[1,2]");
+        if (rc != VOSK_BRIDGE_ERR_MODEL_LOAD_FAILED) {
+            vosk_bridge_destroy();
+            return Fail("a grammar libvosk refuses returned code " + std::to_string(rc) +
+                        ", expected " + std::to_string(VOSK_BRIDGE_ERR_MODEL_LOAD_FAILED));
+        }
+        rc = vosk_bridge_reset();
+        if (rc != VOSK_BRIDGE_OK) {
+            vosk_bridge_destroy();
+            return Fail("vosk_bridge_reset after a refused grammar failed with code " + std::to_string(rc));
+        }
     }
     if (partial_words) {
         rc = vosk_bridge_set_partial_words(1);
