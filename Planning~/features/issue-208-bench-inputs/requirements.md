@@ -1,8 +1,8 @@
 ---
 type: requirements
 work: issue-208-bench-inputs
-status: draft
-locked: <set at G1: the date and the human's word, quoted>
+status: locked
+locked: 2026-12-08, "Lock it"
 sources:
   - GitHub issue #208 (https://github.com/jinwoo1601/VoXR-Speech-Recognition/issues/208)
   - the human's words in Planning~/features/issue-208-bench-inputs/trail.md: "A+B" (2026-12-09), choosing directions A and B of Planning~/features/issue-208-bench-inputs/explore.md
