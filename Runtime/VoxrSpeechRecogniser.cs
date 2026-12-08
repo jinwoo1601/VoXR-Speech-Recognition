@@ -647,10 +647,7 @@ namespace VoXR
             if (json.Length == 0)
                 return;
 
-            // TODO: tighter check would be IndexOf("\"error\":") to avoid a false
-            // positive when a recognised word happens to be "error". Pre-existing
-            // limitation, not introduced by the byte-span refactor.
-            if (json.IndexOf(VoxrJsonParser.KeyError.AsSpan()) >= 0)
+            if (json.StartsWith(VoxrJsonParser.ErrorPrefix.AsSpan()))
             {
                 var code = VoxrJsonParser.ParseErrorCode(json);
                 FireError(code, code.ToDescription());
