@@ -2,7 +2,7 @@
 slug: r17-partial-words-follow-up-1
 kind: deferral
 route: untriaged
-status: open
+status: taken r17-pw-null-recognizer
 checked: 2026-12-09
 raised: 2026-12-04; r17-partial-words landing note; widened 2026-12-09 by r17-pw-issues explore
 title: A failed SetGrammar leaves the bridge and EditorMicBackend with a null recognizer; later calls crash in libvosk
