@@ -268,7 +268,7 @@ static void recognition_loop() {
 static int start_internal(bool start_capture) {
     g_last_error.clear();
 
-    if (!g_initialised.load(std::memory_order_acquire))
+    if (!g_initialised.load(std::memory_order_acquire) || !g_recognizer)
         return VOSK_BRIDGE_ERR_NOT_INITIALISED;
 
     if (g_running.load(std::memory_order_acquire))
@@ -420,7 +420,7 @@ void vosk_bridge_stop() {
 int vosk_bridge_reset() {
     g_last_error.clear();
 
-    if (!g_initialised.load(std::memory_order_acquire))
+    if (!g_initialised.load(std::memory_order_acquire) || !g_recognizer)
         return VOSK_BRIDGE_ERR_NOT_INITIALISED;
 
     bool was_running = g_running.load(std::memory_order_acquire);
@@ -476,25 +476,19 @@ int vosk_bridge_set_grammar(const char* grammar_json) {
     if (g_running.load(std::memory_order_acquire))
         return VOSK_BRIDGE_ERR_ALREADY_RUNNING;
 
-    // Free existing recognizer
-    if (g_recognizer) {
-        vosk_recognizer_free(g_recognizer);
-        g_recognizer = nullptr;
-    }
-
-    // Create new recognizer with or without grammar
-    if (grammar_json && grammar_json[0] != '\0')
-        g_recognizer = vosk_recognizer_new_grm(g_model, g_sample_rate, grammar_json);
-    else
-        g_recognizer = vosk_recognizer_new(g_model, g_sample_rate);
-    g_decoder_fed = 0;
-
-    if (!g_recognizer) {
-        g_last_error = "vosk_recognizer_new failed during set_grammar";
+    // Built before the old one is freed, so a refused grammar keeps the old recognizer.
+    VoskRecognizer* recognizer = (grammar_json && grammar_json[0] != '\0')
+        ? vosk_recognizer_new_grm(g_model, g_sample_rate, grammar_json)
+        : vosk_recognizer_new(g_model, g_sample_rate);
+    if (!recognizer) {
+        g_last_error = "vosk_recognizer_new failed during set_grammar; the previous grammar is kept";
         LOGE("%s", g_last_error.c_str());
         return VOSK_BRIDGE_ERR_MODEL_LOAD_FAILED;
     }
 
+    vosk_recognizer_free(g_recognizer);
+    g_recognizer = recognizer;
+    g_decoder_fed = 0;
     configure_recognizer();
 
     LOGI("Grammar %s", (grammar_json && grammar_json[0] != '\0') ? "applied" : "cleared");
@@ -513,6 +507,8 @@ int vosk_bridge_set_partial_words(int enabled) {
     int rc = check_stopped();
     if (rc != VOSK_BRIDGE_OK)
         return rc;
+    if (!g_recognizer)
+        return VOSK_BRIDGE_ERR_NOT_INITIALISED;
     g_partial_words = enabled != 0;
     configure_recognizer();
     return VOSK_BRIDGE_OK;
