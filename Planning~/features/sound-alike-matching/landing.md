@@ -23,7 +23,7 @@
 
 Left exact on purpose: guard (b)'s compare, enumerated values, true-digit tests, confidence alignment, and the sibling-set frames. The review found no bypass.
 
-**Scope.** Out of scope: The Long Burn's twins and its grammar, enumerated slots, C4 snapping, and the confidence quirk. Ruling R3 keeps survey row "close two fire" unfired (guard (a)). Ruling R4 holds this landing until there is a design for the cross-command shapes.
+**Scope.** Out of scope: The Long Burn's twins and its grammar, enumerated slots, C4 snapping, and the confidence quirk. Ruling R3 keeps survey row "close two fire" unfired (guard (a)). The cross-command shapes are new design work, done as a follow-up. This work lands as it is, per the human's ruling at 11:40Z.
 
 **Trade-offs.**
 - The look-ahead guards were dropped for whole-pattern readings, because two look-ahead fixes failed in opposite directions (trail 04:10Z).
@@ -44,6 +44,6 @@ Left exact on purpose: guard (b)'s compare, enumerated values, true-digit tests,
 - **Reviews.** One independent review, plus re-reviews of each blocking fix. The last verdict is ACCEPT.
 
 ## Follow-ups
-- With `set heading {h}` exactly 3 words wide and a `to base now` command, "set heading one two to base now" reads h = "one two two" and `to base now` stops firing (ruling R4: needs a design).
+- With `set heading {h}` exactly 3 words wide and a `to base now` command, "set heading one two to base now" reads h = "one two two" and `to base now` stops firing. The human named cross-command design as new work.
 - `set ?for won {d} ?too to` heard as "set one one to" scores 0.78 where its twin `set ?for one {d} ?too to` scores 1.0, so pruning that twin loses score (an untried mix of readings).
 - `VoxrBatchTestRunner` and the Batch Test window parse with the default sound-alike settings, not the recogniser's declared pairs, so batch and runtime results can differ.
