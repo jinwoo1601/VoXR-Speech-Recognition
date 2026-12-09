@@ -828,17 +828,35 @@ namespace VoXR.Tests.Runtime
         }
 
         [Test]
-        public void A9_PatternStartWords_APatternStartingWithToCanStartWithTwo()
+        public void A9_PatternStartWords_ALeftoverTwoCanStartAPatternWrittenWithTo()
         {
-            // `two` alone may be the first word of `to base` heard as "two base".
-            var commands = new[] { Cmd("count_two", P("two")), Cmd("go_to_base", P("to", "base")) };
+            // cease_fire leaves the last word over, and cease_fire_over_to spans the buffer with
+            // one medial miss (0.75). A leftover word that can start a pattern costs cease_fire
+            // nothing, so cease_fire wins at 1.0 and the buffer waits for the flush, which can
+            // still read the next command from that word. `to base now` cannot be read from one
+            // word, so only the start-word set says "two" can begin it. `dial {n}` puts "two" in
+            // the grammar without making it a start word of its own.
+            var slots = new[] { VoxrSlotDefinition.NumberSequence("n", minWords: 1, maxWords: 3) };
+            var commands = new[]
+            {
+                Cmd("cease_fire", P("cease", "fire")),
+                Cmd("cease_fire_over_to", P("cease", "fire", "over", "to")),
+                Cmd("go_to_base", P("to", "base", "now")),
+                Cmd("dial", P("dial", "{n}")),
+            };
+            var parser = Build(slots, commands);
 
-            var on = Build(Array.Empty<VoxrSlotDefinition>(), commands);
-            Assert.AreEqual(EagerCommitVerdict.HoldExtendable, Verdict(on, "two"));
-            Assert.AreEqual(EagerCommitVerdict.HoldExtendable, Verdict(on, "to"), "the sound-alike form holds too");
-
-            var off = Build(Array.Empty<VoxrSlotDefinition>(), commands, on: false);
-            Assert.AreEqual(EagerCommitVerdict.Commit, Verdict(off, "two"));
+            Assert.AreEqual(
+                EagerCommitVerdict.Commit,
+                Verdict(parser, "cease fire over two"),
+                "cease_fire_over_to commits when it wins"
+            );
+            Assert.AreEqual(EagerCommitVerdict.None, Verdict(parser, "cease fire to"));
+            Assert.AreEqual(
+                EagerCommitVerdict.None,
+                Verdict(parser, "cease fire two"),
+                "the sound-alike form gives the exact form's verdict"
+            );
         }
 
         [Test]
