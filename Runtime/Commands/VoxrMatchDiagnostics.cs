@@ -1,7 +1,7 @@
 // ============================================================================
 // Purpose:  Editor-only diagnostic structs capturing per-utterance match attempts
 // Layer:    Runtime.Commands (UNITY_EDITOR only)
-// Owns:     VoxrMatchDiagnostics, VoxrMatchAttempt, VoxrDiagnosticSlotMatch (internal readonly structs)
+// Owns:     VoxrMatchDiagnostics, VoxrMatchAttempt, VoxrDiagnosticSubstitution, VoxrDiagnosticSlotMatch (internal readonly structs)
 // Depends:  VoxrWord
 // ============================================================================
 #if UNITY_EDITOR
@@ -91,6 +91,13 @@ namespace VoXR.Commands
         /// </summary>
         public readonly float RunnerUpScore;
 
+        /// <summary>
+        /// Each heard word this attempt's match took through a live sound-alike pair, in word
+        /// order. Empty for an exact match and for the synthetic attempts that come from no parse
+        /// round.
+        /// </summary>
+        public readonly VoxrDiagnosticSubstitution[] Substitutions;
+
         public VoxrMatchAttempt(string intent, string pattern, float score, float minScore,
             float aggregateConfidence, float minConfidence, VoxrDiagnosticSlotMatch[] slots,
             string rejectReason,
@@ -99,7 +106,8 @@ namespace VoXR.Commands
             bool tiedRivalIsSibling = false,
             bool barred = false,
             string runnerUpIntent = null,
-            float runnerUpScore = -1f
+            float runnerUpScore = -1f,
+            VoxrDiagnosticSubstitution[] substitutions = null
         )
         {
             Intent = intent;
@@ -116,6 +124,28 @@ namespace VoXR.Commands
             Barred = barred;
             RunnerUpIntent = runnerUpIntent;
             RunnerUpScore = runnerUpScore;
+            Substitutions = substitutions ?? Array.Empty<VoxrDiagnosticSubstitution>();
+        }
+    }
+
+    /// <summary>
+    /// One heard word a match took as a different written word through a live sound-alike
+    /// pair: <see cref="Heard"/> at word <see cref="Position"/> of the whitespace-split input,
+    /// matched as <see cref="Written"/>, a pattern literal or the digit a number slot read.
+    /// </summary>
+    internal readonly struct VoxrDiagnosticSubstitution
+    {
+        public readonly string Heard;
+
+        public readonly string Written;
+
+        public readonly int Position;
+
+        public VoxrDiagnosticSubstitution(string heard, string written, int position)
+        {
+            Heard = heard;
+            Written = written;
+            Position = position;
         }
     }
 
