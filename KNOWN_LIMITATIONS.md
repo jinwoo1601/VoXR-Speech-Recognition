@@ -64,7 +64,9 @@ download size.
   `"one"` and `b` = `"four"` through the reading with number runs exact. A
   reading that declines a pair on a required literal and keeps the pairs in
   number runs, keeps the pairs on required literals and declines them both
-  on optional literals and in number runs, takes a pair at one optional
+  on optional literals and in number runs, keeps the pairs on optional
+  literals and declines them on required literals and in number runs, takes
+  a pair at one optional
   literal and declines one at another, or takes pairs in one number run and
   declines them in another, is never tried. `set {a} ?please to {b}` heard
   as `set one to four to` gives `b` = `"four"`, as with the switch off, and

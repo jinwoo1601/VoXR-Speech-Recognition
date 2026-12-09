@@ -4389,7 +4389,7 @@ namespace VoXR.Commands
         // (the start probe, a follow-up fill). Leaving it null only ever lengthens a run, which
         // is the safe direction for the probe: it may claim a start, never refuse one. pairs is
         // the table the run reads sound-alikes through: the parser's own, or the empty one for
-        // TryMatchScored's exact reading.
+        // TryMatchScored's exact and number-runs-exact readings.
         int CountNumberSequenceWords(
             string[] tokens,
             int startIdx,
