@@ -1,6 +1,6 @@
 # Command Recognition
 
-This guide explains how the SDK turns raw speech into structured commands. It covers the full parsing pipeline, pattern syntax, slot types, scoring, and the choice between grammar-constrained and free-speech recognition.
+This guide explains how the SDK turns raw speech into structured commands. It covers the full parsing pipeline, pattern syntax, slot types, scoring, [sound-alike matching](#sound-alike-matching), and the choice between grammar-constrained and free-speech recognition.
 
 ---
 
@@ -29,6 +29,8 @@ Pending Command Check (only while a command is pending)
 Parser (pattern match + scoring)
     |  tries each command pattern against the transcript
     |  uses sliding start to skip preamble/filler words
+    |  accepts a heard word as the written word it sounds like
+    |  ("two" for "to"), on literals and inside number slots
     |  extracts slot values, computes normalised score (0.0-1.0)
     v
 Sequential Extraction
@@ -72,7 +74,7 @@ Four terms recur throughout this guide:
 
 ## Patterns and Slots
 
-Commands are defined as token arrays. **Literal tokens** must appear in the speech exactly as written. **Slot tokens** (wrapped in `{}`) match against registered slot values.
+Commands are defined as token arrays. **Literal tokens** must appear in the speech as written, or as a word that [sounds alike](#sound-alike-matching) ("two" for a written "to"). **Slot tokens** (wrapped in `{}`) match against registered slot values.
 
 ```csharp
 // Pattern: "launch {weapon} target {target}"
@@ -240,7 +242,7 @@ var heading = VoxrSlotDefinition.NumberSequence("heading", minWords: 1, maxWords
 
 The parser greedily consumes consecutive number words within the configured `minWords`/`maxWords` range. The accepted set is the full `VoxrNumberParser.DigitVocabulary` — zero through nineteen, the tens (twenty, thirty, …, ninety), plus `hundred` and `thousand`. The full vocabulary is merged into the grammar JSON automatically.
 
-> **The slot value is the spoken words, not a number.** `cmd.GetSlot("heading")` returns `"two seven zero"`, never `"270"`. `int.TryParse` on it fails on every utterance and returns `0` — silently, since `TryParse` does not throw — which reads as a command that simply never works. Convert the value yourself with [`VoxrNumberParser`](api/number-parser.md).
+> **The slot value is the spoken words, not a number.** The value is the number words as spoken, with sound-alikes normalised to their digits. Heard as `one to four four`, a slot returns `"one two four four"` (see [Sound-alike matching](#sound-alike-matching)). `cmd.GetSlot("heading")` returns `"two seven zero"`, never `"270"`. `int.TryParse` on it fails on every utterance and returns `0` — silently, since `TryParse` does not throw — which reads as a command that simply never works. Convert the value yourself with [`VoxrNumberParser`](api/number-parser.md).
 
 ### Converting the value
 
@@ -275,6 +277,115 @@ commandRecogniser.OnCommandRecognised += cmd =>
 The order is load-bearing, because the two parsers read the same words differently: `"two seven zero"` is `270` on the digit path but `9` on the cardinal one, so trying the digit path first is what lets digit dictation win. And a phrase only the cardinal path accepts gets its reading whatever the speaker meant — `"two seventy"` throws on the digit path, then parses as `72`, not the `270` most speakers intend by it.
 
 So the fallback resolves *which parser* to use, not what the speaker meant. Pick one convention per slot: where a slot is always dictated digit-by-digit, call `ParseDigitSequence` alone and treat the `FormatException` as a misrecognition.
+
+---
+
+## Sound-alike matching
+
+In grammar mode the decoder can return only grammar words, and when two of them sound alike it sometimes returns the wrong one. "Switch to weapons" can arrive as `switch two weapons`. A track number spoken "one two four four" can arrive as `one to four four` ([#219](https://github.com/jinwoo1601/VoXR-Speech-Recognition/issues/219)). A parser that compares words exactly rejects both, and nothing tells the speaker why. Sound-alike matching makes the parser accept a heard word as the written word it sounds like, on pattern literals and inside `NumberSequence` slots. It is on by default.
+
+It changes what matches, never what the decoder hears. The grammar sent to VOSK is the same with the feature on or off, and so are confidence, the score weights and the thresholds.
+
+### The built-in pairs are true homophones
+
+A pair is directed. It names a written word and a word the decoder may return in its place, so the pair `four`→`full` lets a heard "full" stand for a written "four" and says nothing about a written "full".
+
+The built-in table holds the true homophones only, each entered in both directions:
+
+| Words | Built-in pairs |
+|-------|----------------|
+| two, to, too | `two`↔`to`, `two`↔`too`, `to`↔`too` |
+| four, for, fore | `four`↔`for`, `four`↔`fore`, `for`↔`fore` |
+| one, won | `one`↔`won` |
+| eight, ate | `eight`↔`ate` |
+
+Near sound-alikes such as "full" or "forward" for "four", "fire" for "five", and "on" for "one" are not built in. Which of them a decoder produces depends on the grammar and the speaker, and they cannot be grouped safely. If "full" joined the four/for group, the literal "for" in "make for the withdraw line" would match a heard "full". Add the pairs your own session logs show you need (see [Switch it off, add pairs, or switch off built-in pairs](#switch-it-off-add-pairs-or-switch-off-built-in-pairs)).
+
+### A pair is live only when both its words are in the grammar
+
+The decoder cannot return a word the grammar does not hold, so a pair applies only while both its words are grammar words. The parser works out this live set each time it is built, which happens on `Configure`, `SetActiveSets`, `RebuildParser` and `NotifySlotChanged`. Switching command sets therefore changes which pairs are live.
+
+The words it checks are the active patterns' literals, the slot values and alias keys the parser holds, every number word when the parser holds a `NumberSequence` slot, and the confirm and cancel vocabulary. The built-in `two`↔`to` pairs are live in a grammar with a `NumberSequence` slot, which puts "two" in, and a pattern that uses "to". A pair that is not live has no effect and logs nothing.
+
+### On pattern literals
+
+A required or optional literal matches a heard word when the word is the literal itself, or when a live pair leads from the literal to that word. With the built-in pairs, `["switch", "to", "weapons"]` matches `switch two weapons`, which used to need a hand-written twin pattern `["switch", "two", "weapons"]`.
+
+The parser uses the same rule everywhere it compares a pattern word with a heard word or with another pattern's word. That covers the words that can start a pattern, the eager-flush prefix and terminal checks, the sibling-prefix checks, and whether a slot can start on or extend into a word. A pattern that can start with "to" can therefore also start with "two", and the [eager flush](#eager-flush-low-latency-complete-commands) gives `switch two weapons` the verdict it gives `switch to weapons`.
+
+### Inside number slots, under three guards
+
+Inside a `NumberSequence` run, a heard word that is not a number word counts as a digit when a live pair leads from that digit to the word. Heard as `one to four four`, the run reads "one two four four". Three guards stop ordinary words being read as digits:
+
+- **(a) A true digit stands next to it.** The sound-alike must sit directly before or after a real number word in the same run. A run is never made of sound-alikes alone, so a lone "to" is never a number, and neither is "to to".
+- **(b) The next literal keeps its word.** If the pattern element right after the slot is a literal that the heard word matches exactly, the word is left for that literal. `set {a} to {b}` heard as `set one to four` gives `a` = `"one"` and `b` = `"four"`.
+- **(c) The slot's width still holds.** A sound-alike takes one of the slot's `maxWords` places like any digit, and it counts toward `minWords`. A digit supports a sound-alike before it only if the digit also fits inside `maxWords`. Against a slot one to three words wide, `dial one to three four` reads "one two three".
+
+The first word of a run may be a sound-alike when a true digit follows it. With the pair `four`→`forward` added, `heading one three five minus forward zero` against `heading {heading} minus {mark}` gives `mark` = `"four zero"`.
+
+Enumerated slots are not covered. Their values and aliases are already yours to declare, so add an alias for a word the decoder swaps in.
+
+### The value comes back as digit words
+
+A number slot returns each sound-alike written as the digit it stood for, so [`VoxrNumberParser`](api/number-parser.md) reads the value unchanged. The slot value is the number words as spoken, with sound-alikes normalised to their digits. Heard as `range to track one to four four`, `GetSlot("track")` returns `"one two four four"`. `RawText` keeps what the decoder returned, and so do the per-word `VoxrWord` entries and their confidences.
+
+### Scoring and the tie-break
+
+A sound-alike match scores exactly what an exact match scores, with the same credit per element. That is also what a hand-written twin pattern scores, so removing a twin does not move a score. The heard word's confidence counts like any other word's.
+
+When two candidates tie on every key [selection](scoring.md#3-selection-which-candidate-wins) ranks, the one with fewer sound-alike substitutions wins, ahead of registration order. The key sits after every other key, so it changes no ordering that existed before and only settles what used to be a tie. With the twin `["switch", "two", "weapons"]` kept beside `["switch", "to", "weapons"]`, both match `switch two weapons`, and the twin wins because it matches exactly. The same holds across intents. Of two commands that differ only by a sound-alike, the one the heard word matches exactly wins.
+
+### Switch it off, add pairs, or switch off built-in pairs
+
+Three `VoxrCommandRecogniser` Inspector fields, under **Sound-Alike Matching**, control the feature. [`SetSoundAlikeMatching`](api/command-recogniser.md#methods) sets the same three from code.
+
+| Field | Default | What it does |
+|-------|---------|--------------|
+| `soundAlikeMatching` | `true` | The switch. Off gives exact matching, which returns what the parser returned before this feature, on every input. |
+| `soundAlikePairsAdded` | empty | Pairs added to the built-in ones. |
+| `builtInSoundAlikePairsSwitchedOff` | empty | Built-in pairs that stop applying, each in the one direction the entry gives. |
+
+Each list entry is a [`VoxrSoundAlikePair`](api/data-types.md#voxrsoundalikepair). Its **Written** word is the word as a pattern writes it, or the digit a number slot reads. Its **Heard** word is the word the decoder may return in its place. One entry is one direction, so to let "full" and "four" stand for each other, add both `four`→`full` and `full`→`four`.
+
+```csharp
+using VoXR.Commands;
+
+recogniser.SetSoundAlikeMatching(
+    enabled: true,
+    pairsAdded: new[]
+    {
+        new VoxrSoundAlikePair("four", "full"),
+        new VoxrSoundAlikePair("five", "fire"),
+    },
+    builtInPairsSwitchedOff: new[] { new VoxrSoundAlikePair("to", "two") });
+
+recogniser.SetActiveSets("navigation");   // the parser build that applies them
+```
+
+A change takes effect at the next parser build: `Configure`, `SetActiveSets`, `RebuildParser` or `NotifySlotChanged`. The method copies the arrays you pass. Switching off `to`→`two`, as above, stops a written "to" matching a heard "two" and keeps `two`→`to`, so `one to four four` still reads as "one two four four".
+
+An added pair is live only while both its words are grammar words, as a built-in pair is. If two live pairs would let one heard word stand for two different digits, the first one wins. Built-in pairs come first, then added pairs in list order.
+
+**A bad entry is reported, not thrown.** At each parser build, the parser logs a warning naming the list, the entry's index and the problem, and ignores that entry. It does this for an empty or whitespace word, a word holding a space, an uppercase word (the decoder returns lowercase, so it would never match), both words the same, and a switched-off pair that is not built in. The warnings come from the parser build, not from `SetSoundAlikeMatching`. They fire in player builds too, and with the switch off nothing is checked.
+
+### See what it did
+
+- **The [Command Debug window](editor-testing.md#right-panel-command-matching)** shows a `Sound-alikes:` line under the active command sets. It reads `off`, `on, no pair live in the active grammar`, or the live pairs as `written→heard`. It reads the parser in use, so it shows what matches now rather than what the fields will build next. An attempt in the last-match breakdown that took a sound-alike lists each one, as in `heard "to" as "two" at word 4`.
+- **The construction-time report** logs the live pairs once per parser build. It also logs each pattern that differs from another pattern of the same command only by live pairs, which is a hand-written twin the table now covers. Both are information, never warnings, and both are Editor-only. With no pair live, the report says nothing about sound-alikes.
+- **The [session debug log](editor-testing.md#what-is-recorded)** records each substitution on its attempt in `substitutions`, with the `heard` word, the `written` word it matched as, and its `position` in the whitespace-split `inputText`.
+
+The [batch test runner](editor-testing.md#batch-test-runner) does not read the recogniser's three fields. It always matches with the built-in pairs and the switch on (see [Known Limitations](../KNOWN_LIMITATIONS.md#the-batch-test-runner-matches-with-the-built-in-sound-alike-pairs-not-the-recognisers-settings)).
+
+### The decisions it leaves to you
+
+No setting is right for every grammar. Each pair you add rescues one swap and opens new chances to match the wrong thing, so four decisions are yours:
+
+- **Which near sound-alike pairs to add for your grammar and your speakers.** Each one rescues that swap and widens what can match. `one`→`on` also lets "on" stand as a digit next to digits. Choose from your own session logs, where each failed attempt shows what the decoder returned.
+- **Whether to switch off a built-in pair that misfires in your grammar.** You give up that pair's rescues to stop its misfires, in the one direction you switch off.
+- **Whether to prune twin patterns the table now covers.** The construction-time report names them. Pruning a twin also takes its phrase out of the decoder's grammar, because each run of required literals is one [grammar entry](#what-the-grammar-contains), and that can change what the decoder returns. `switch to weapons` then has no competing `switch two weapons` phrase. Measure on your own bench before and after you prune.
+- **Whether to keep the feature on.** Switching it off returns exact matching, and with it the silent misses.
+
+Sound-alike matching does not stop the decoder mishearing. It changes only how the parser reads what was heard. "Two" still decodes at about 0.5 confidence ([Known Limitations](../KNOWN_LIMITATIONS.md#two-consistently-scores-low-confidence)). A phrasing you retired from the grammar can still decode, through a swap, into a live command, as it could before. Words that are neither digits nor homophones, such as "port" and "report", stay unmatched unless you add a pair. And next to a number slot, a to/two word is read by fixed rules rather than by what the speaker meant ([Known Limitations](../KNOWN_LIMITATIONS.md#a-sound-alike-beside-a-number-slot-is-read-by-a-fixed-rule-not-by-what-was-meant)).
 
 ---
 
