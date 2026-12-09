@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # =============================================================================
-# Purpose:  Run script for the paired A/B: two arms of bench.sh's configuration flags (--a, --b) on the same audio under the same shared flags, run interleaved and repeated (repeat k runs A then B for odd k, B then A for even k), each run in <out>/<arm>-r<k>/ with its stdout in <out>/<arm>-r<k>.log, each logged to <out>/runs.tsv; a failing run names its arm and repeat and exits with its code, writing no ab-report.md; then --bench ab from <out>/A-r1/stage writes <out>/ab-report.md and the script exits 0 whichever verdict
+# Purpose:  Run script for the paired A/B: two arms of bench.sh's configuration flags (--a, --b) on the same audio under the same shared flags, run interleaved and repeated (repeat k runs A then B for odd k, B then A for even k), each run in <out>/<arm>-r<k>/ with its stdout in <out>/<arm>-r<k>.log, each logged to <out>/runs.tsv; a failing run names its arm and repeat and exits with its code, writing no ab-report.md; then --bench ab from <out>/A-r1/stage writes <out>/ab-report.md and the script exits 0 whichever verdict; bench.sh's inputs --grammar, --manifest, --negatives, --fixtures and --fixtures-root are shared flags, and --pin an arm flag that reaches the arm's harness (issue-208-bench-inputs)
 # Layer:    Planning.AbRig
 # Owns:     (script, no public types)
 # Depends:  bench.sh, BenchAb
@@ -15,9 +15,10 @@ die() {
 }
 
 ARM_FLAGS=" --ref --buffer --window --profile --mode --gain --pin "
-SHARED_FLAGS=" --out --repeats --paced --condition --seed --voices --audio-root "
+SHARED_FLAGS=" --out --repeats --paced --condition --seed --voices --audio-root --grammar --manifest --negatives --fixtures --fixtures-root "
 
 A="" B="" HAVE_A="" HAVE_B="" OUT="" REPEATS="" PACED="" CONDITION="" SEED="" VOICES="" AUDIO_ROOT=""
+GRAMMAR="" MANIFEST="" NEGATIVES="" FIXTURES="" FIXTURES_ROOT=""
 
 take() {
   [ -z "${!1}" ] || die "$2 given twice"
@@ -30,7 +31,8 @@ while [ $# -gt 0 ]; do
   case "$opt" in
     --paced)
       [ -z "$PACED" ] || die "--paced given twice"; PACED=1; shift; continue ;;
-    --a | --b | --out | --repeats | --condition | --seed | --voices | --audio-root)
+    --a | --b | --out | --repeats | --condition | --seed | --voices | --audio-root \
+      | --grammar | --manifest | --negatives | --fixtures | --fixtures-root)
       [ $# -ge 2 ] || die "$opt needs a value" ;;
     *) die "unknown argument: $opt" ;;
   esac
@@ -43,6 +45,11 @@ while [ $# -gt 0 ]; do
     --seed) take SEED "$opt" "$2" ;;
     --voices) take VOICES "$opt" "$2" ;;
     --audio-root) take AUDIO_ROOT "$opt" "$2" ;;
+    --grammar) take GRAMMAR "$opt" "$2" ;;
+    --manifest) take MANIFEST "$opt" "$2" ;;
+    --negatives) take NEGATIVES "$opt" "$2" ;;
+    --fixtures) take FIXTURES "$opt" "$2" ;;
+    --fixtures-root) take FIXTURES_ROOT "$opt" "$2" ;;
   esac
   shift 2
 done
@@ -93,6 +100,11 @@ SHARED=()
 [ -z "$CONDITION" ] || SHARED+=(--condition "$CONDITION" --seed "$SEED")
 [ -z "$VOICES" ] || SHARED+=(--voices "$VOICES")
 [ -z "$AUDIO_ROOT" ] || SHARED+=(--audio-root "$AUDIO_ROOT")
+[ -z "$GRAMMAR" ] || SHARED+=(--grammar "$GRAMMAR")
+[ -z "$MANIFEST" ] || SHARED+=(--manifest "$MANIFEST")
+[ -z "$NEGATIVES" ] || SHARED+=(--negatives "$NEGATIVES")
+[ -z "$FIXTURES" ] || SHARED+=(--fixtures "$FIXTURES")
+[ -z "$FIXTURES_ROOT" ] || SHARED+=(--fixtures-root "$FIXTURES_ROOT")
 ARM_A=() ARM_B=()
 read -r -a ARM_A <<<"$A" || true
 read -r -a ARM_B <<<"$B" || true
@@ -133,7 +145,8 @@ OUT_W="$(abspath "$OUT")"
 (cd "$OUT/A-r1/stage" && dotnet run --no-build -- --bench ab --out "$OUT_W" --runs "$OUT_W/runs.tsv" \
   --a "$A" --b "$B" --repeats "$REPEATS" ${PACED:+--paced} \
   ${CONDITION:+--condition "$CONDITION" --seed "$SEED"} ${VOICES:+--voices "$VOICES"} \
-  ${AUDIO_ROOT:+--audio-root "$AUDIO_ROOT"}) || exit $?
+  ${AUDIO_ROOT:+--audio-root "$AUDIO_ROOT"} ${GRAMMAR:+--grammar-path "$GRAMMAR"} ${MANIFEST:+--manifest "$MANIFEST"} \
+  ${NEGATIVES:+--negatives "$NEGATIVES"} ${FIXTURES:+--fixtures "$FIXTURES"} ${FIXTURES_ROOT:+--fixtures-root "$FIXTURES_ROOT"}) || exit $?
 
 echo "$OUT_W/ab-report.md"
 exit 0

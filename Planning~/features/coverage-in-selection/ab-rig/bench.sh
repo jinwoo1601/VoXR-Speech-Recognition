@@ -1,10 +1,19 @@
 #!/usr/bin/env bash
 # =============================================================================
-# Purpose:  Run script for the bench: confgen, the harness's --dump run (on a pin copy for a named configuration), stage and build a ref, --bench run; with --paced, the --paced 16384 pass and --bench matched-check, then the --paced PACE pass before --bench run; with --condition and --seed, --bench condition after the build, the harness on <out>/cond, then --bench run with the conditioned block; --audio-root names the add-on root --bench condition and --bench voice read; with --paced and one --condition, both paced passes replay <out>/cond with its pin copy, and --bench matched-check and run pair them with the conditioned dump; with --voices, --bench voice after the build (with --condition and --seed, each voiced clip also under each condition; with --voice-pauses, the voiced set holds the pause-lead and ladder cases, clean only), the harness on <out>/voice when voice/pin.json exists, then --bench run with the voice block; --bench run also writes cases.json, the run's scored clips as data for bench-ab.sh, beside report.md; with --partial-probe, --bench run also writes partial-probe.md beside report.md, every non-empty partial put to the real parser's TryEagerCommit (r17-partial-probe); with --partial-words (needs --partial-probe), every harness pass runs with the bridge's partial words on and the probe also judges each partial with its word confidences, the confidence gate run, beside the host decoder cost (r17-partial-words)
+# Purpose:  Run script for the bench: confgen, the harness's --dump run (on a pin copy for a named configuration), stage and build a ref, --bench run; with --paced, the --paced 16384 pass and --bench matched-check, then the --paced PACE pass before --bench run; with --condition and --seed, --bench condition after the build, the harness on <out>/cond, then --bench run with the conditioned block; --audio-root names the add-on root --bench condition and --bench voice read; with --paced and one --condition, both paced passes replay <out>/cond with its pin copy, and --bench matched-check and run pair them with the conditioned dump; with --voices, --bench voice after the build (with --condition and --seed, each voiced clip also under each condition; with --voice-pauses, the voiced set holds the pause-lead and ladder cases, clean only), the harness on <out>/voice when voice/pin.json exists, then --bench run with the voice block; --bench run also writes cases.json, the run's scored clips as data for bench-ab.sh, beside report.md; with --partial-probe, --bench run also writes partial-probe.md beside report.md, every non-empty partial put to the real parser's TryEagerCommit (r17-partial-probe); with --partial-words (needs --partial-probe), every harness pass runs with the bridge's partial words on and the probe also judges each partial with its word confidences, the confidence gate run, beside the host decoder cost (r17-partial-words); --grammar, --manifest, --negatives, --fixtures and --fixtures-root name a consumer's grammar file and corpus in place of the demo ones, the grammar file passed to every rig run after the rig's --grammar print has checked it, and --pin is the pin every harness pass replays and a named configuration's pin copy is made from (issue-208-bench-inputs)
 # Layer:    Planning.AbRig
 # Owns:     (script, no public types)
-# Depends:  stage.sh, Bench, BenchConditions, BenchVoices, vosk-bridge-harness, confgen, py
+# Depends:  stage.sh, Bench, BenchConditions, BenchVoices, GrammarFile, vosk-bridge-harness, confgen, py
 # =============================================================================
+# Run from the tree's root in Git Bash:
+#   env -u MSYS_NO_PATHCONV bash "Planning~/features/coverage-in-selection/ab-rig/bench.sh" [flags] [--out .scratch/<dir>]
+# The inputs, each defaulting to the demo set (a consumer's how-to: README.md beside this script):
+#   --grammar <json>       the grammar file; default: none, the rig's compiled demo grammar
+#   --manifest <json>      the corpus manifest; default: Tests~/Fixtures/audio/manifest.json
+#   --negatives <json>     the negative set, read with --condition or --voices; default: Tests~/Fixtures/audio/negatives/manifest.json
+#   --fixtures <dir>       the WAVs the harness replays, the pin's case files; default: Tests~/Fixtures/audio/tts
+#   --fixtures-root <dir>  the directory the manifest's `file` paths are relative to; default: Tests~/Fixtures
+#   --pin <json>           the harness pin; default: NativeBridge~/harness/expectations.json
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -15,6 +24,7 @@ die() {
 }
 
 REF="" BUFFER="" WINDOW="" PIN="" OUT="" PROFILE="" MODE="" GAIN="" PACED="" CONDITION="" SEED="" AUDIO_ROOT="" VOICES="" VOICE_PAUSES="" PROBE="" PW=""
+GRAMMAR="" MANIFEST="" NEGATIVES="" FIXTURES="" FIXTURES_ROOT=""
 
 take() {
   [ -z "${!1}" ] || die "$2 given twice"
@@ -33,7 +43,8 @@ while [ $# -gt 0 ]; do
       [ -z "$PROBE" ] || die "--partial-probe given twice"; PROBE=1; shift; continue ;;
     --partial-words)
       [ -z "$PW" ] || die "--partial-words given twice"; PW=1; shift; continue ;;
-    --ref | --buffer | --window | --pin | --out | --profile | --mode | --gain | --condition | --seed | --audio-root | --voices)
+    --ref | --buffer | --window | --pin | --out | --profile | --mode | --gain | --condition | --seed | --audio-root | --voices \
+      | --grammar | --manifest | --negatives | --fixtures | --fixtures-root)
       [ $# -ge 2 ] || die "$opt needs a value" ;;
     *) die "unknown argument: $opt" ;;
   esac
@@ -50,6 +61,11 @@ while [ $# -gt 0 ]; do
     --seed) take SEED "$opt" "$2" ;;
     --audio-root) take AUDIO_ROOT "$opt" "$2" ;;
     --voices) take VOICES "$opt" "$2" ;;
+    --grammar) take GRAMMAR "$opt" "$2" ;;
+    --manifest) take MANIFEST "$opt" "$2" ;;
+    --negatives) take NEGATIVES "$opt" "$2" ;;
+    --fixtures) take FIXTURES "$opt" "$2" ;;
+    --fixtures-root) take FIXTURES_ROOT "$opt" "$2" ;;
   esac
   shift 2
 done
@@ -78,8 +94,15 @@ GAIN_RE='^(0|-[0-9]*[1-9][0-9]*(\.[0-9]+)?|-[0-9]+\.[0-9]*[1-9][0-9]*)$'
 [ -z "$PW" ] || [ -n "$PROBE" ] || die "--partial-words needs --partial-probe"
 [ -z "$VOICE_PAUSES" ] || [ -z "$CONDITION" ] || die "--voice-pauses with --condition: the pause cases are clean only, as in a conditioned run"
 
+[ -z "$GRAMMAR" ] || [ -f "$GRAMMAR" ] || die "--grammar: not a file: $GRAMMAR"
+[ -z "$NEGATIVES" ] || [ -f "$NEGATIVES" ] || die "--negatives: not a file: $NEGATIVES"
+
 REF="${REF:-WORKTREE}"
 PIN="${PIN:-NativeBridge~/harness/expectations.json}"
+MANIFEST="${MANIFEST:-Tests~/Fixtures/audio/manifest.json}"
+NEGATIVES="${NEGATIVES:-Tests~/Fixtures/audio/negatives/manifest.json}"
+FIXTURES="${FIXTURES:-Tests~/Fixtures/audio/tts}"
+FIXTURES_ROOT="${FIXTURES_ROOT:-Tests~/Fixtures}"
 OUT="${OUT:-.scratch/bench}"
 PROFILE="${PROFILE:-Automatic}"
 MODE="${MODE:-Continuous}"
@@ -90,22 +113,19 @@ AUDIO_ROOT="${AUDIO_ROOT:-${XDG_CACHE_HOME:-$HOME/.cache}/voxr-bench}"
   die "--out must lie under .scratch/ for a conditioned run (the conditioned audio is written there): $OUT"
 [ -z "$VOICES" ] || { [[ $OUT == .scratch/?* ]] && [[ $OUT != *..* ]]; } ||
   die "--out must lie under .scratch/ for a voiced run (the voiced audio is written there): $OUT"
+[ -f "$PIN" ] || die "--pin: not a file: $PIN"
+[ -f "$MANIFEST" ] || die "--manifest: not a file: $MANIFEST"
+[ -z "$CONDITION$VOICES" ] || [ -f "$NEGATIVES" ] || die "--negatives: not a file: $NEGATIVES"
+[ -d "$FIXTURES" ] || die "--fixtures: not a directory: $FIXTURES"
+[ -d "$FIXTURES_ROOT" ] || die "--fixtures-root: not a directory: $FIXTURES_ROOT"
 HARNESS="NativeBridge~/build-windows/bin/vosk-bridge-harness.exe"
 CONFGEN="NativeBridge~/build-confgen/bin/confgen/debug/confgen.dll"
 MODEL="NativeBridge~/vendor/vosk-model-small-en-us-0.15"
-MANIFEST="Tests~/Fixtures/audio/manifest.json"
-NEGATIVES="Tests~/Fixtures/audio/negatives/manifest.json"
-FIXTURES="Tests~/Fixtures/audio/tts"
 PACE=960
 
 [ -f "$HARNESS" ] || die "no harness build at $HARNESS: build it with Command 3 (.claude/bindings/unity.md)"
 [ -f "$CONFGEN" ] || die "no confgen build at $CONFGEN: build it with Command 3 (.claude/bindings/unity.md)"
 [ -d "$MODEL" ] || die "no model at $MODEL: provision NativeBridge~/vendor (NativeBridge~/harness/README.md, Provisioning a branch tree)"
-for f in "$PIN" "$MANIFEST"; do
-  [ -f "$f" ] || die "not a file: $f"
-done
-[ -z "$CONDITION$VOICES" ] || [ -f "$NEGATIVES" ] || die "not a file: $NEGATIVES"
-[ -d "$FIXTURES" ] || die "not a directory: $FIXTURES"
 [ -z "$NAMED" ] || command -v py >/dev/null 2>&1 ||
   die "no py on PATH: a named configuration writes the harness's pin copy with py"
 [ -z "$PACED" ] || command -v py >/dev/null 2>&1 ||
@@ -136,28 +156,29 @@ CONFGEN_W="$(abspath "$CONFGEN")"
 MODEL_W="$(abspath "$MODEL")"
 MANIFEST_W="$(abspath "$MANIFEST")"
 PIN_W="$(abspath "$PIN")"
-ROOT_W="$(abspath "Tests~/Fixtures")"
+ROOT_W="$(abspath "$FIXTURES_ROOT")"
+FIXTURES_W="$(abspath "$FIXTURES")"
 NEGATIVES_W="$(abspath "$NEGATIVES")"
 AUDIO_W="$(abspath "$AUDIO_ROOT")"
+GRAMMAR_W="${GRAMMAR:+$(abspath "$GRAMMAR")}"
 
 rc=0
 dotnet "$CONFGEN_W" --model "$MODEL_W" --out "$OUT_W/model" --profile "$PROFILE" --mode "$MODE" || rc=$?
 [ "$rc" -eq 0 ] || die "confgen exit $rc: no report"
 
-HPIN="harness/expectations.json"
+HPIN_W="$PIN_W"
 if [ -n "$NAMED" ]; then
   rc=0
   py -I -B -c "import json,sys;s,c,g,o=sys.argv[1:];p=json.load(open(s,encoding='utf-8'));p['modelConf']=open(c,'rb').read().decode('utf-8');g and p.__setitem__('gain',float(g));open(o,'w',encoding='utf-8',newline='\n').write(json.dumps(p,ensure_ascii=False,indent=4)+'\n')" \
-    "$(abspath "NativeBridge~/harness/expectations.json")" "$OUT_W/model/conf/model.conf" "$GAIN" \
+    "$PIN_W" "$OUT_W/model/conf/model.conf" "$GAIN" \
     "$OUT_W/harness-pin.json" || rc=$?
   [ "$rc" -eq 0 ] || die "pin copy: py exit $rc: no report"
-  HPIN="$OUT_W/harness-pin.json"
+  HPIN_W="$OUT_W/harness-pin.json"
 fi
-HPIN_W="$HPIN"; [ -n "$NAMED" ] || HPIN_W="$(abspath "NativeBridge~/$HPIN")"
 
 rc=0
 (cd "NativeBridge~" && ./build-windows/bin/vosk-bridge-harness.exe --model "$OUT_W/model" \
-  --fixtures "../Tests~/Fixtures/audio/tts" --manifest "$HPIN" \
+  --fixtures "$FIXTURES_W" --manifest "$HPIN_W" \
   --dump "$OUT_W/dump.jsonl" ${PW:+--partial-words}) >"$OUT/harness.json" 2>"$OUT/harness.err" || rc=$?
 if [ "$rc" -ne 0 ] && [ "$rc" -ne 1 ]; then
   cat "$OUT/harness.err" >&2
@@ -180,9 +201,12 @@ pass() {
 env -u MSYS_NO_PATHCONV bash "$HERE/stage.sh" "$REF" "$OUT/stage" recogniser \
   ${BUFFER:+--buffer "$BUFFER" --window "$WINDOW"} || die "$REF: stage failed"
 (cd "$OUT/stage" && dotnet build -v q --nologo) || die "$REF: build failed"
+if [ -n "$GRAMMAR" ]; then
+  (cd "$OUT/stage" && dotnet run --no-build -- --grammar --grammar-file "$GRAMMAR_W" >/dev/null) || exit $?
+fi
 
 if [ -n "$CONDITION" ]; then
-  (cd "$OUT/stage" && dotnet run --no-build -- --bench condition --dump "$OUT_W/dump.jsonl" \
+  (cd "$OUT/stage" && dotnet run --no-build -- ${GRAMMAR:+--grammar-file "$GRAMMAR_W"} --bench condition --dump "$OUT_W/dump.jsonl" \
     --manifest "$MANIFEST_W" --pin "$PIN_W" --fixtures-root "$ROOT_W" --harness-pin "$HPIN_W" \
     --out "$OUT_W" --condition "$CONDITION" --seed "$SEED" --negatives "$NEGATIVES_W" --audio-root "$AUDIO_W") || exit $?
   rc=0
@@ -198,7 +222,7 @@ fi
 
 VOICE_EXIT=none
 if [ -n "$VOICES" ]; then
-  (cd "$OUT/stage" && dotnet run --no-build -- --bench voice --dump "$OUT_W/dump.jsonl" \
+  (cd "$OUT/stage" && dotnet run --no-build -- ${GRAMMAR:+--grammar-file "$GRAMMAR_W"} --bench voice --dump "$OUT_W/dump.jsonl" \
     --manifest "$MANIFEST_W" --pin "$PIN_W" --fixtures-root "$ROOT_W" --harness-pin "$HPIN_W" \
     --out "$OUT_W" --voices "$VOICES" --negatives "$NEGATIVES_W" --audio-root "$AUDIO_W" \
     ${CONDITION:+--condition "$CONDITION" --seed "$SEED"} ${VOICE_PAUSES:+--voice-pauses}) || exit $?
@@ -216,13 +240,13 @@ if [ -n "$VOICES" ]; then
 fi
 
 if [ -n "$PACED" ]; then
-  PFIX="../Tests~/Fixtures/audio/tts" PPIN="$HPIN"
+  PFIX="$FIXTURES_W" PPIN="$HPIN_W"
   if [ -n "$CONDITION" ]; then
     PFIX="$OUT_W/cond" PPIN="$OUT_W/cond/pin.json"
   fi
   pass 16384 matched "$PFIX" "$PPIN"
   MATCHED_EXIT="$rc"
-  (cd "$OUT/stage" && dotnet run --no-build -- --bench matched-check --dump "$OUT_W/dump.jsonl" \
+  (cd "$OUT/stage" && dotnet run --no-build -- ${GRAMMAR:+--grammar-file "$GRAMMAR_W"} --bench matched-check --dump "$OUT_W/dump.jsonl" \
     --manifest "$MANIFEST_W" --pin "$PIN_W" --fixtures-root "$ROOT_W" \
     --matched "$OUT_W/matched.jsonl" --pace 16384 \
     ${CONDITION:+--cond-dump "$OUT_W/cond.jsonl" --cond-manifest "$OUT_W/cond/manifest.json" --conditions "$OUT_W/cond/conditions.json" --cond-exit "$COND_EXIT" --condition "$CONDITION" --seed "$SEED"}) || exit $?
@@ -230,7 +254,7 @@ if [ -n "$PACED" ]; then
   PACED_EXIT="$rc"
 fi
 
-(cd "$OUT/stage" && dotnet run --no-build -- --bench run --dump "$OUT_W/dump.jsonl" \
+(cd "$OUT/stage" && dotnet run --no-build -- ${GRAMMAR:+--grammar-file "$GRAMMAR_W"} --bench run --dump "$OUT_W/dump.jsonl" \
   --manifest "$MANIFEST_W" --pin "$PIN_W" --fixtures-root "$ROOT_W" \
   --harness-exit "$HARNESS_EXIT" --report "$OUT_W/report.md" \
   ${NAMED:+--profile "$PROFILE" --mode "$MODE"} \

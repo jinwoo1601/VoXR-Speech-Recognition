@@ -1,0 +1,143 @@
+{
+  "slots": [
+    {
+      "slotName": "target",
+      "slotType": "Enumerated",
+      "values": ["hotel one", "hotel two", "alpha one", "alpha three", "bravo two"],
+      "aliases": [],
+      "minWords": 1,
+      "maxWords": 3
+    },
+    {
+      "slotName": "weapon",
+      "slotType": "Enumerated",
+      "values": ["missiles", "torpedoes", "jackal"],
+      "aliases": [{ "variant": "jackals", "canonical": "jackal" }],
+      "minWords": 1,
+      "maxWords": 3
+    },
+    {
+      "slotName": "quantity",
+      "slotType": "Enumerated",
+      "values": ["all", "one", "two", "three"],
+      "aliases": [{ "variant": "a", "canonical": "one" }],
+      "minWords": 1,
+      "maxWords": 3
+    },
+    {
+      "slotName": "range",
+      "slotType": "Enumerated",
+      "values": ["cqb", "safe range", "torpedo range", "pdc range", "railgun range"],
+      "aliases": [],
+      "minWords": 1,
+      "maxWords": 3
+    },
+    {
+      "slotName": "heading",
+      "slotType": "NumberSequence",
+      "values": [],
+      "aliases": [],
+      "minWords": 1,
+      "maxWords": 3
+    },
+    {
+      "slotName": "elevation",
+      "slotType": "NumberSequence",
+      "values": [],
+      "aliases": [],
+      "minWords": 1,
+      "maxWords": 2
+    }
+  ],
+  "commands": [
+    {
+      "intent": "launch_weapon",
+      "patterns": [
+        "launch {?quantity} {weapon} target {target}",
+        "fire {?quantity} {weapon} at {target}",
+        "shoot {weapon}"
+      ],
+      "allowPartialMatch": false,
+      "requiresConfirmation": false
+    },
+    {
+      "intent": "cease_fire",
+      "patterns": ["cease fire", "stop firing", "disengage"],
+      "allowPartialMatch": false,
+      "requiresConfirmation": false
+    },
+    {
+      "intent": "resume_fire",
+      "patterns": ["resume fire", "resume firing", "reengage"],
+      "allowPartialMatch": false,
+      "requiresConfirmation": false
+    },
+    {
+      "intent": "set_distance_named",
+      "patterns": [
+        "close distance {range} target {target}",
+        "set distance {range} target {target}",
+        "make distance {range} target {target}",
+        "open distance {range} target {target}"
+      ],
+      "allowPartialMatch": false,
+      "requiresConfirmation": false
+    },
+    {
+      "intent": "approach_target",
+      "patterns": [
+        "close on target {target}",
+        "close in on target {target}",
+        "approach target {target}"
+      ],
+      "allowPartialMatch": false,
+      "requiresConfirmation": false
+    },
+    {
+      "intent": "retreat_from_target",
+      "patterns": [
+        "fall back from target {target}",
+        "pull back from target {target}",
+        "get away from target {target}",
+        "move away from target {target}",
+        "open distance from target {target}"
+      ],
+      "allowPartialMatch": false,
+      "requiresConfirmation": false
+    },
+    {
+      "intent": "set_heading",
+      "patterns": [
+        "orient heading {heading}",
+        "orient heading {heading} ?mark {?elevation}",
+        "set heading {heading}"
+      ],
+      "allowPartialMatch": false,
+      "requiresConfirmation": false
+    },
+    {
+      "intent": "mode_weapons",
+      "patterns": ["weapons mode", "switch to weapons"],
+      "allowPartialMatch": false,
+      "requiresConfirmation": false
+    },
+    {
+      "intent": "mode_navigation",
+      "patterns": ["navigation mode", "switch to navigation"],
+      "allowPartialMatch": false,
+      "requiresConfirmation": false
+    },
+    {
+      "intent": "mode_all",
+      "patterns": ["all modes", "enable all"],
+      "allowPartialMatch": false,
+      "requiresConfirmation": false
+    },
+    {
+      "intent": "mode_disable",
+      "patterns": ["disable all", "disable commands"],
+      "allowPartialMatch": false,
+      "requiresConfirmation": false
+    }
+  ]
+}

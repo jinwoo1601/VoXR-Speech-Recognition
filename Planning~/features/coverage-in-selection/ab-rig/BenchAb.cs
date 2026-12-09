@@ -504,6 +504,15 @@ namespace AbRig
             ("--pin", "NativeBridge~/harness/expectations.json"),
         };
 
+        static readonly (string Option, string Name)[] Inputs =
+        {
+            ("--grammar-path", "Grammar file"),
+            ("--manifest", "Manifest"),
+            ("--negatives", "Negatives"),
+            ("--fixtures", "Fixtures"),
+            ("--fixtures-root", "Fixtures root"),
+        };
+
         static readonly string[] ValueOptions =
         {
             "--out",
@@ -515,10 +524,16 @@ namespace AbRig
             "--seed",
             "--voices",
             "--audio-root",
+            // bench-ab.sh's --grammar: the rig reads a bare --grammar anywhere as its print mode.
+            "--grammar-path",
+            "--manifest",
+            "--negatives",
+            "--fixtures",
+            "--fixtures-root",
         };
 
         const string Usage =
-            "usage: --bench ab --out <dir> --runs <runs.tsv> --a <arm flags> --b <arm flags> --repeats <n> [--paced] [--condition <name> --seed <n>] [--voices <list>] [--audio-root <dir>]";
+            "usage: --bench ab --out <dir> --runs <runs.tsv> --a <arm flags> --b <arm flags> --repeats <n> [--paced] [--condition <name> --seed <n>] [--voices <list>] [--audio-root <dir>] [--grammar-path <json>] [--manifest <json>] [--negatives <json>] [--fixtures <dir>] [--fixtures-root <dir>]";
 
         sealed record RunRow(string Arm, int Repeat, string Start, int Exit);
 
@@ -875,6 +890,8 @@ namespace AbRig
                 "- Audio root: "
                     + (o.TryGetValue("--audio-root", out string root) ? root : "bench.sh's default")
             );
+            foreach (var (option, name) in Inputs)
+                md.Line("- " + name + ": " + (o.TryGetValue(option, out string given) ? given : "bench.sh's default"));
             md.Line("- Machine: " + Machine());
             md.Line(
                 "- Labels: TTS-only; provisional; can stop a change as a regression, never proves a gain, never ranks decoders (adr-0008); the compute part is desktop-only; wall numbers are never comparable across machines"
