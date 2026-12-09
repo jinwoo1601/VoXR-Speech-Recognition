@@ -51,12 +51,19 @@ download size.
   command, as it could before. And next to a number slot a to/two word is
   read by fixed rules, not by what was meant (see
   [the entry below](#a-sound-alike-beside-a-number-slot-is-read-by-a-fixed-rule-not-by-what-was-meant)).
-  A number run and an optional literal leave alone a word the rest of their
-  pattern matches exactly, so a reading the switched-off parser made
-  exactly stands, except in the shapes that entry lists: a required
-  homophone literal right before a number slot, a number slot that ends its
-  pattern ahead of the next command, and a command said twice in one
-  utterance.
+  A reading that takes a pair at one word and declines it at another is never
+  tried, so `turn ?to {heading}`, `heading` three words wide, heard as
+  `turn two seven to` (a heading of two seven two) does not fire, as it did
+  not with the switch off: through the pairs the optional "to" takes the first
+  "two", and exactly, the last "to" is not a digit.
+  A pattern that took a word through a pair is also matched exactly, and the
+  exact reading is kept unless the other scores higher, so no pattern scores
+  lower than with the switch off. The result can still differ from the
+  switched-off one in the shapes that entry lists: a sound-alike at the
+  start of a number run, a required homophone literal right before a number
+  slot, a number slot or an optional literal that ends its pattern ahead of
+  the next command, and an earlier fragment, such as a command said twice,
+  matched through a pair.
 - **Repro**: Say "switch to weapons". VOSK transcribes `switch two weapons`.
   Observed in human speech on Quest (v2.5 test matrix Phase 4.5); not re-tested
   since #45. The TTS fixture for the same phrase has always been recognised
@@ -1369,57 +1376,79 @@ deliberate trade-offs rather than oversights.
 - **Symptom**: A command fires with a number slot one digit longer or one digit
   shorter than the speaker meant, and the session log's attempt lists a
   `substitutions` entry at the slot's edge. Or the next command in the same
-  utterance does not fire.
-- **Repro**: four shapes, all with the built-in pairs and sound-alike matching
-  on (the default).
+  utterance does not fire, or a fragment of a command comes ahead of the
+  command itself.
+- **Repro**: five shapes, all with the built-in pairs and sound-alike matching
+  on (the default). Each pattern is read twice, with every pair it can take
+  and with none, and the exact reading is kept unless the other scores
+  higher (see
+  [Two readings, and the better one wins](Documentation~/command-recognition.md#two-readings-and-the-better-one-wins)),
+  so in each shape below the reading through the pair scores higher or the
+  difference comes from another command.
   - **A sound-alike at the start of the run.** Register `set heading {heading}`
     with `heading` a `NumberSequence` slot one to three words wide, in a grammar
     that uses "to" in some other pattern. Say "set heading to five". The parser
     reads "to" as "two", because a true digit follows it, and fires with
     `heading` = `"two five"`. Before sound-alike matching the slot missed and
     the command did not fire.
-  - **A command said twice in one utterance.** A sound-alike can make the
-    first of two attempts match, at the start of a run as above or on a
-    literal, and that attempt then comes first. With
-    `set {b}`, `b` one or two words wide, beside `switch to weapons`, the
-    transcript `set to three set three` gives `b` = `"two three"` and then
-    `b` = `"three"`, where before only the second attempt matched.
   - **A required homophone literal right before the slot.** With
     `close to {range} clicks` and `range` one or two words wide, the transcript `close two three clicks` matches
-    the literal "to" as "two" and gives `range` = `"three"`. That is the right
-    reading when the speaker said "to" and the decoder returned "two", and the
-    wrong one when the speaker dropped "to" and meant twenty-three. Before, the
-    literal missed and `range` read `"two three"`. An optional literal there,
-    `close ?to {range} clicks`, leaves the true digit to the slot and gives
-    `"two three"`, as before.
+    the literal "to" as "two" and gives `range` = `"three"` at `1.0`. That is
+    the right reading when the speaker said "to" and the decoder returned
+    "two", and the wrong one when the speaker dropped "to" and meant
+    twenty-three. Before, the literal missed and `range` read `"two three"`
+    at `0.75`. An optional literal there, `close ?to {range} clicks`, gives
+    `"two three"`, as before: both readings score `1.0`, and the exact one is
+    kept.
   - **A number slot that ends its pattern, ahead of the next command.**
-    Register `set heading {heading}`, `heading` one to three words wide, and
-    `to base now`. Say "set heading one to base now". The run reads "to" as
-    "two", because a true digit stands before it and nothing in
-    `set heading {heading}` comes after the slot to claim the word, so it
-    fires `heading` = `"one two"`, and `to base now` does not fire. Before,
-    both fired, with `heading` = `"one"`.
+    Register `set heading {heading}`, `heading` exactly three words wide, and
+    `to base now`. Say "set heading one two to base now". Read exactly, the
+    heading is one word short; read through the pair, "to" is "two" and the
+    heading is full, so that reading wins: it fires `heading` =
+    `"one two two"`, and `to base now` does not fire. Before, `to base now`
+    fired at `0.6` and `set heading` did not fire. With `heading` one to three
+    words wide, both readings fill the slot, they tie, and the exact one is
+    kept: both commands fire, with `heading` = `"one two"`.
+  - **An optional literal that ends its pattern, ahead of the next command.**
+    Register `go now ?to` and `two ahead now`. Say "go two ahead now". Read
+    through the pair, `?to` takes "two", and its credit lifts `go now`, which
+    misses "now", from `0.33` to `0.6`, so `go now` fires and `two ahead now`,
+    left without its first word, does not. Before, `two ahead now` fired at
+    `1.0`. Where the rest of the pattern matches, the exact reading already
+    scores `1.0` and is kept: `wait ?for` beside `four stop`, heard as
+    `wait four stop`, fires both.
+  - **An earlier fragment matched through a pair.** Selection ranks the
+    earliest start above the score, so a fragment that matches only through
+    a pair comes ahead of a later, better match. With `set {b}`, `b` one or
+    two words wide, beside `switch to weapons`, the transcript
+    `set to three set three` gives `b` = `"two three"` and then
+    `b` = `"three"`, where before only the second attempt matched. The
+    fragment can also be another command's opening words. Over 120,000 random
+    utterances on the parser rig, 27 had such a fragment come first switched
+    on; in none of them did a command that fired switched off stop firing.
 - **Where seen**: found while documenting sound-alike matching, by reading the
-  guards in `Runtime/Commands/VoxrCommandParser.cs` (`IsDigitSoundAlike`,
-  `CanMatchNextExactly`) and the literal match in `TryMatchScored`, and by
-  comparing the parser with the switch on and off over random grammars on the
-  parser rig. The parser tests fire the survey's `close two three clicks` the
-  third way, at a score of `1.0`. None of the shapes has been reported from a
-  game.
+  guards in `Runtime/Commands/VoxrCommandParser.cs` (`IsDigitSoundAlike`) and
+  the choice of reading in `TryMatchScored`, and by comparing the parser with
+  the switch on and off over random grammars on the parser rig. The parser
+  tests fire the survey's `close two three clicks` the required-literal way,
+  at a score of `1.0`. None of the shapes has been reported from a game.
 - **Root cause**: the transcript alone cannot say which word was meant. The
   design allows a sound-alike to start a run when a true digit follows it.
-  Guard (b) keeps a word for whatever the same pattern can match exactly after
-  the slot, and an optional literal leaves a word the rest of its pattern can
-  match exactly, but both look only inside the pattern: past its end, the next
-  command's first word is free to the run. A required literal has no such
-  check, and it is matched before the slot that follows it, so it takes the
-  word first. A literal's reading is the one a hand-written twin pattern would
-  have given.
+  Guard (b) keeps a word only for the literal right after the slot. The two
+  readings keep a pair wherever it scores higher: a required literal that
+  matches scores more than one that misses, so it takes the word first, and
+  a slot or an optional literal that ends its pattern can take the next
+  command's first word when that fills its own pattern better. Neither
+  reading looks past the pattern's end. A literal's reading is the one a
+  hand-written twin pattern would have given.
 - **Workaround**:
-  - Give a number slot the exact width its number always has
-    (`minWords` = `maxWords`). With `heading` three words wide,
-    `set heading one to base now` cannot fill it, and `to base now` fires as
-    it did before.
+  - Where a number slot ends its pattern, give it a `minWords` the spoken
+    digits always reach. The exact reading then fills the slot, and the
+    reading through the pair can at best tie it. With `heading` one to three
+    words wide, `set heading one two to base now` fires both commands.
+  - Do not end a pattern with an optional homophone literal, such as `?to`
+    or `?for`, in a grammar where another command starts with its
+    sound-alike.
   - Where the speaker says "to" before the number, write it into the pattern
     (`set heading to {heading}`). Adding that pattern beside
     `set heading {heading}` moves the hazard rather than removing it: it then
