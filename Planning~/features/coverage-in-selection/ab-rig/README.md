@@ -41,9 +41,10 @@ The clips are WAVs, 48 kHz mono 16-bit PCM. The manifest is a JSON object with `
 - `expectedIntent` (required). Use `""` for a clip on which no command may fire.
 - `expectedSlots` (required). An array of `{ "name": "...", "value": "..." }`, or `[]`.
 - `speech` (optional). The spoken spans as `[{ "start": n, "end": n }]`, in samples. Without it the case's latency figures read n/a.
-- `category`, `phrase` or `segments`, and `description` (optional). A `pause-lead` category also needs `firstWord`. The reader refuses a key it does not know.
+- `category`, `phrase` or `segments`, and `description` (optional). A `pause-lead` category also needs `firstWord`.
+- The other keys the demo manifest carries, all optional and accepted: `peak`, `expectedTranscript`, `layer`, `gapSeconds`, `silenceSeconds`, `leadSilenceSeconds`, `noiseFloorDbfs`, `sealed` and `respell` on a case, and `voice` at the top level. The reader refuses any other key.
 
-The negatives file has the same schema, with `expectedIntent` `""` and `expectedSlots` `[]` on every case. `bench.sh` reads it only with `--condition` or `--voices`.
+The negatives file has the same schema, with `expectedIntent` `""` and `expectedSlots` `[]` on every case. `bench.sh` reads it only with `--condition` or `--voices`, and then falls back to the demo negatives when `--negatives` is not given, so pass yours with your `--manifest`.
 
 ## 3. The pin
 
