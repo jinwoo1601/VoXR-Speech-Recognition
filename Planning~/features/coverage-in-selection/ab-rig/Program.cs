@@ -10,10 +10,12 @@
 //   (default)   read one utterance per line from stdin, emit one TSV row per utterance:
 //                   <utterance> \t <resultCount> \t <intent>:<score>:<slots> | ...
 //
-// Every mode runs on the compiled demo grammar below, or, given --grammar-file <json>
-// (issue-208-bench-inputs), on the grammar in that file (GrammarFile.cs; demo-grammar.json
-// beside this file is the demo grammar as one). The flag is taken out of the arguments
-// before any mode sees them.
+// Every mode that builds a parser or prints the grammar runs on the compiled demo grammar
+// below, or, given --grammar-file <json> (issue-208-bench-inputs), on the grammar in that
+// file (GrammarFile.cs; demo-grammar.json beside this file is the demo grammar as one). The
+// flag is taken out of the arguments before any mode sees them. --check and --doccheck build
+// their own worlds and never read it; the --bench check verbs are handed it, but their known
+// values are the demo grammar's, so they pass only without the flag.
 //
 // The demo grammar below is a transcription of Tests~/Runtime/DemoGrammar.cs, in set order
 // (weapons, navigation, common) with every set active — which is what
@@ -234,7 +236,7 @@ namespace AbRig
             // -p:StartupObject=, which does not survive an incremental rebuild.
             if (Array.IndexOf(args, "--sweep") >= 0)
             {
-                Sweep.Run();
+                Sweep.Run(slots, commands);
                 return 0;
             }
 

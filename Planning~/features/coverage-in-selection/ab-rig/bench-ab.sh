@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # =============================================================================
-# Purpose:  Run script for the paired A/B: two arms of bench.sh's configuration flags (--a, --b) on the same audio under the same shared flags, run interleaved and repeated (repeat k runs A then B for odd k, B then A for even k), each run in <out>/<arm>-r<k>/ with its stdout in <out>/<arm>-r<k>.log, each logged to <out>/runs.tsv; a failing run names its arm and repeat and exits with its code, writing no ab-report.md; then --bench ab from <out>/A-r1/stage writes <out>/ab-report.md and the script exits 0 whichever verdict; bench.sh's inputs --grammar, --manifest, --negatives, --fixtures and --fixtures-root are shared flags, and --pin an arm flag that reaches the arm's harness (issue-208-bench-inputs)
+# Purpose:  Run script for the paired A/B: two arms of bench.sh's configuration flags (--a, --b) on the same audio under the same shared flags, run interleaved and repeated (repeat k runs A then B for odd k, B then A for even k), each run in <out>/<arm>-r<k>/ with its stdout in <out>/<arm>-r<k>.log, each logged to <out>/runs.tsv; a failing run names its arm and repeat and exits with its code, writing no ab-report.md; then --bench ab from <out>/A-r1/stage writes <out>/ab-report.md and the script exits 0 whichever verdict; bench.sh's inputs --grammar, --manifest, --negatives, --fixtures and --fixtures-root are shared flags, refused with --voices, and --pin an arm flag that reaches the arm's harness (issue-208-bench-inputs)
 # Layer:    Planning.AbRig
 # Owns:     (script, no public types)
 # Depends:  bench.sh, BenchAb
@@ -84,6 +84,8 @@ check_arm B "$B"
 [ -z "$AUDIO_ROOT" ] || [ -n "$CONDITION$VOICES" ] || die "--audio-root needs --voices or --condition"
 [ -z "$PACED" ] || [ "$CONDITION" != grid ] || die "--condition grid with --paced: pacing the grid is refused (adr-0003); name one condition"
 [ -z "$VOICES" ] || [ -z "$PACED" ] || die "--voices with --paced: paced voices are refused (adr-0003)"
+[ -z "$VOICES" ] || [ -z "$GRAMMAR$MANIFEST$NEGATIVES$FIXTURES$FIXTURES_ROOT" ] ||
+  die "--voices with --grammar, --manifest, --negatives, --fixtures or --fixtures-root: the voiced set renders the demo corpus only"
 if [ -z "$REPEATS" ]; then
   if [ -n "$PACED" ]; then REPEATS=3; else REPEATS=1; fi
 fi

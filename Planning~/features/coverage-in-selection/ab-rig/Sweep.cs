@@ -63,24 +63,13 @@ namespace AbRig
             public bool LeadingMissed;
         }
 
-        internal static void Run()
+        internal static void Run(VoxrSlotDefinition[] slots, VoxrCommandDefinition[] defs)
         {
-            // Reuse Program's demo grammar verbatim (its private statics), so the sweep is
-            // measured against the same grammar the A/B replay and the committed pin use.
-            object Call(string name) =>
-                typeof(Program)
-                    .GetMethod(name, BindingFlags.Static | BindingFlags.NonPublic)
-                    .Invoke(null, null);
-
-            var slots = (VoxrSlotDefinition[])Call("Slots");
-            var defs = (VoxrCommandDefinition[])Call("Commands");
-            var followUp = (string[])Call("FollowUpWords");
-
             var parser = new VoxrCommandParser(
                 slots,
                 defs,
                 VoxrCommandParser.DefaultCoverageWeight,
-                followUp
+                Program.FollowUpWords()
             );
 
             int blocked = 0,

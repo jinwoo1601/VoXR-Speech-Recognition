@@ -35,16 +35,35 @@ The last line writes the grammar the harness decodes with, a JSON array, for the
 
 ## 2. The corpus
 
-The clips are WAVs, 48 kHz mono 16-bit PCM. The manifest is a JSON object with `provenance`, a string, and `cases`, an array. `Tests~/Fixtures/audio/manifest.json` is the example. Each case has these keys:
+The clips are WAVs, 48 kHz mono 16-bit PCM. The manifest is one JSON object, and `Tests~/Fixtures/audio/manifest.json` is the example. Its top-level keys, all required:
+
+- `voice`. A string naming the voice or speaker of the clips. The report prints it.
+- `provenance`. A string saying where the clips come from.
+- `cases`. An array with one entry per clip.
+
+Each case has these keys:
 
 - `file` (required). The WAV's path relative to `--fixtures-root`, with `/` separators. Its basename names the case and must be unique. The manifest and the pin must list the same cases.
 - `expectedIntent` (required). Use `""` for a clip on which no command may fire.
 - `expectedSlots` (required). An array of `{ "name": "...", "value": "..." }`, or `[]`.
-- `speech` (optional). The spoken spans as `[{ "start": n, "end": n }]`, in samples. Without it the case's latency figures read n/a.
-- `category`, `phrase` or `segments`, and `description` (optional). A `pause-lead` category also needs `firstWord`.
-- The other keys the demo manifest carries, all optional and accepted: `peak`, `expectedTranscript`, `layer`, `gapSeconds`, `silenceSeconds`, `leadSilenceSeconds`, `noiseFloorDbfs`, `sealed` and `respell` on a case, and `voice` at the top level. The reader refuses any other key.
+- `speech` (required). The spoken spans, `[{ "start": n, "end": n }]`, in samples, `end` being one past a span's last sample. Spans are in order and do not overlap: `0 <= start < end`, and each `start` is at or after the previous span's `end`.
+- `phrase` or `segments`. What is said: `phrase` a string, or `segments` an array of strings, one per span, for a clip with pauses. A clip with neither is a silent clip.
+- `category` and `description` (optional). A `pause-lead` category also needs `firstWord`.
+- The other keys the demo manifest carries, all optional and accepted: `peak`, `expectedTranscript`, `layer`, `gapSeconds`, `silenceSeconds`, `leadSilenceSeconds`, `noiseFloorDbfs`, `sealed` and `respell`. The reader refuses any other key.
 
-The negatives file has the same schema, with `expectedIntent` `""` and `expectedSlots` `[]` on every case. `bench.sh` reads it only with `--condition` or `--voices`, and then falls back to the demo negatives when `--negatives` is not given, so pass yours with your `--manifest`.
+Before it scores anything, the bench checks every case's `speech` against its WAV and refuses the run if one fails. A loud sample is one of magnitude 328 or more in 16-bit units, about -40 dBFS.
+
+- A spoken clip has one span for a `phrase`, or one span per entry of a non-empty `segments`, which wins over `phrase`. Every span ends inside the clip. The last span's `end` is within 960 samples (20 ms) of the end of the clip's last loud sample, the check ignoring the clip's final 48000 samples (1 s). So end every clip with at least 1 s of silence after the speech, as the demo clips do.
+- A silent clip has `"speech": []` and no loud sample anywhere.
+
+Check a manifest before a run with the rig staged in section 1. This prints `ok` or `FAIL` and the numbers for each clip, and exits 2 on a failure:
+
+```bash
+R="$(cygpath -am my)"
+(cd .scratch/mine/rig && dotnet run --no-build -- --bench truth-check --manifest "$R/manifest.json" --fixtures-root "$R")
+```
+
+The negatives file has the same schema, with `expectedIntent` `""` and `expectedSlots` `[]` on every case. Its `voice` is optional, its `file` paths are relative to `--fixtures-root` too, and it passes the same check. Each negative is a spoken clip, a `phrase` and its one span, since `--condition` sets the noise against the speech. `bench.sh` reads the negatives only with `--condition`, and then falls back to the demo negatives when `--negatives` is not given, so pass yours with your `--manifest`.
 
 ## 3. The pin
 
@@ -79,5 +98,5 @@ If all your clips sit in one directory, name it in both flags and write each `fi
 
 ## What stays on the demo set
 
-- `--voices` stays on the demo corpus. `voices.py` renders the demo manifest and negatives only, so leave `--voices` off a run on your corpus.
+- `--voices` stays on the demo corpus. `voices.py` renders the demo manifest and negatives only, so `bench.sh` and `bench-ab.sh` refuse `--voices` beside `--grammar`, `--manifest`, `--negatives`, `--fixtures` or `--fixtures-root`.
 - The rig's self-checks check the demo grammar. These are `--check`, `--doccheck` and the `--bench` check verbs. Run them without `--grammar-file`.

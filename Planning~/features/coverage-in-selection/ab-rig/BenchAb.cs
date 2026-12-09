@@ -891,7 +891,8 @@ namespace AbRig
                     + (o.TryGetValue("--audio-root", out string root) ? root : "bench.sh's default")
             );
             foreach (var (option, name) in Inputs)
-                md.Line("- " + name + ": " + (o.TryGetValue(option, out string given) ? given : "bench.sh's default"));
+                if (o.TryGetValue(option, out string given))
+                    md.Line("- " + name + ": " + given);
             md.Line("- Machine: " + Machine());
             md.Line(
                 "- Labels: TTS-only; provisional; can stop a change as a regression, never proves a gain, never ranks decoders (adr-0008); the compute part is desktop-only; wall numbers are never comparable across machines"

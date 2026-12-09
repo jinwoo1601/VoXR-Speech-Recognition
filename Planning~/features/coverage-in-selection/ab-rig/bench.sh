@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # =============================================================================
-# Purpose:  Run script for the bench: confgen, the harness's --dump run (on a pin copy for a named configuration), stage and build a ref, --bench run; with --paced, the --paced 16384 pass and --bench matched-check, then the --paced PACE pass before --bench run; with --condition and --seed, --bench condition after the build, the harness on <out>/cond, then --bench run with the conditioned block; --audio-root names the add-on root --bench condition and --bench voice read; with --paced and one --condition, both paced passes replay <out>/cond with its pin copy, and --bench matched-check and run pair them with the conditioned dump; with --voices, --bench voice after the build (with --condition and --seed, each voiced clip also under each condition; with --voice-pauses, the voiced set holds the pause-lead and ladder cases, clean only), the harness on <out>/voice when voice/pin.json exists, then --bench run with the voice block; --bench run also writes cases.json, the run's scored clips as data for bench-ab.sh, beside report.md; with --partial-probe, --bench run also writes partial-probe.md beside report.md, every non-empty partial put to the real parser's TryEagerCommit (r17-partial-probe); with --partial-words (needs --partial-probe), every harness pass runs with the bridge's partial words on and the probe also judges each partial with its word confidences, the confidence gate run, beside the host decoder cost (r17-partial-words); --grammar, --manifest, --negatives, --fixtures and --fixtures-root name a consumer's grammar file and corpus in place of the demo ones, the grammar file passed to every rig run after the rig's --grammar print has checked it, and --pin is the pin every harness pass replays and a named configuration's pin copy is made from (issue-208-bench-inputs)
+# Purpose:  Run script for the bench: stage and build a ref, confgen, the harness's --dump run (on a pin copy for a named configuration), --bench run; with --paced, the --paced 16384 pass and --bench matched-check, then the --paced PACE pass before --bench run; with --condition and --seed, --bench condition after the build, the harness on <out>/cond, then --bench run with the conditioned block; --audio-root names the add-on root --bench condition and --bench voice read; with --paced and one --condition, both paced passes replay <out>/cond with its pin copy, and --bench matched-check and run pair them with the conditioned dump; with --voices, --bench voice after the build (with --condition and --seed, each voiced clip also under each condition; with --voice-pauses, the voiced set holds the pause-lead and ladder cases, clean only), the harness on <out>/voice when voice/pin.json exists, then --bench run with the voice block; --bench run also writes cases.json, the run's scored clips as data for bench-ab.sh, beside report.md; with --partial-probe, --bench run also writes partial-probe.md beside report.md, every non-empty partial put to the real parser's TryEagerCommit (r17-partial-probe); with --partial-words (needs --partial-probe), every harness pass runs with the bridge's partial words on and the probe also judges each partial with its word confidences, the confidence gate run, beside the host decoder cost (r17-partial-words); --grammar, --manifest, --negatives, --fixtures and --fixtures-root name a consumer's grammar file and corpus in place of the demo ones, the grammar file passed to every rig run after the rig's --grammar print has checked it, before confgen, and --pin is the pin every harness pass replays and a named configuration's pin copy is made from; --voices with any of those five is refused, as the voiced set renders the demo corpus only (issue-208-bench-inputs)
 # Layer:    Planning.AbRig
 # Owns:     (script, no public types)
 # Depends:  stage.sh, Bench, BenchConditions, BenchVoices, GrammarFile, vosk-bridge-harness, confgen, py
@@ -10,7 +10,7 @@
 # The inputs, each defaulting to the demo set (a consumer's how-to: README.md beside this script):
 #   --grammar <json>       the grammar file; default: none, the rig's compiled demo grammar
 #   --manifest <json>      the corpus manifest; default: Tests~/Fixtures/audio/manifest.json
-#   --negatives <json>     the negative set, read with --condition or --voices; default: Tests~/Fixtures/audio/negatives/manifest.json
+#   --negatives <json>     the negative set, read with --condition; default: Tests~/Fixtures/audio/negatives/manifest.json
 #   --fixtures <dir>       the WAVs the harness replays, the pin's case files; default: Tests~/Fixtures/audio/tts
 #   --fixtures-root <dir>  the directory the manifest's `file` paths are relative to; default: Tests~/Fixtures
 #   --pin <json>           the harness pin; default: NativeBridge~/harness/expectations.json
@@ -93,6 +93,8 @@ GAIN_RE='^(0|-[0-9]*[1-9][0-9]*(\.[0-9]+)?|-[0-9]+\.[0-9]*[1-9][0-9]*)$'
 [ -z "$VOICE_PAUSES" ] || [ -n "$VOICES" ] || die "--voice-pauses needs --voices"
 [ -z "$PW" ] || [ -n "$PROBE" ] || die "--partial-words needs --partial-probe"
 [ -z "$VOICE_PAUSES" ] || [ -z "$CONDITION" ] || die "--voice-pauses with --condition: the pause cases are clean only, as in a conditioned run"
+[ -z "$VOICES" ] || [ -z "$GRAMMAR$MANIFEST$NEGATIVES$FIXTURES$FIXTURES_ROOT" ] ||
+  die "--voices with --grammar, --manifest, --negatives, --fixtures or --fixtures-root: the voiced set renders the demo corpus only"
 
 [ -z "$GRAMMAR" ] || [ -f "$GRAMMAR" ] || die "--grammar: not a file: $GRAMMAR"
 [ -z "$NEGATIVES" ] || [ -f "$NEGATIVES" ] || die "--negatives: not a file: $NEGATIVES"
@@ -113,11 +115,11 @@ AUDIO_ROOT="${AUDIO_ROOT:-${XDG_CACHE_HOME:-$HOME/.cache}/voxr-bench}"
   die "--out must lie under .scratch/ for a conditioned run (the conditioned audio is written there): $OUT"
 [ -z "$VOICES" ] || { [[ $OUT == .scratch/?* ]] && [[ $OUT != *..* ]]; } ||
   die "--out must lie under .scratch/ for a voiced run (the voiced audio is written there): $OUT"
-[ -f "$PIN" ] || die "--pin: not a file: $PIN"
-[ -f "$MANIFEST" ] || die "--manifest: not a file: $MANIFEST"
-[ -z "$CONDITION$VOICES" ] || [ -f "$NEGATIVES" ] || die "--negatives: not a file: $NEGATIVES"
-[ -d "$FIXTURES" ] || die "--fixtures: not a directory: $FIXTURES"
-[ -d "$FIXTURES_ROOT" ] || die "--fixtures-root: not a directory: $FIXTURES_ROOT"
+[ -f "$PIN" ] || die "pin: not a file: $PIN"
+[ -f "$MANIFEST" ] || die "manifest: not a file: $MANIFEST"
+[ -z "$CONDITION$VOICES" ] || [ -f "$NEGATIVES" ] || die "negatives: not a file: $NEGATIVES"
+[ -d "$FIXTURES" ] || die "fixtures: not a directory: $FIXTURES"
+[ -d "$FIXTURES_ROOT" ] || die "fixtures root: not a directory: $FIXTURES_ROOT"
 HARNESS="NativeBridge~/build-windows/bin/vosk-bridge-harness.exe"
 CONFGEN="NativeBridge~/build-confgen/bin/confgen/debug/confgen.dll"
 MODEL="NativeBridge~/vendor/vosk-model-small-en-us-0.15"
@@ -162,6 +164,13 @@ NEGATIVES_W="$(abspath "$NEGATIVES")"
 AUDIO_W="$(abspath "$AUDIO_ROOT")"
 GRAMMAR_W="${GRAMMAR:+$(abspath "$GRAMMAR")}"
 
+env -u MSYS_NO_PATHCONV bash "$HERE/stage.sh" "$REF" "$OUT/stage" recogniser \
+  ${BUFFER:+--buffer "$BUFFER" --window "$WINDOW"} || die "$REF: stage failed"
+(cd "$OUT/stage" && dotnet build -v q --nologo) || die "$REF: build failed"
+if [ -n "$GRAMMAR" ]; then
+  (cd "$OUT/stage" && dotnet run --no-build -- --grammar --grammar-file "$GRAMMAR_W" >/dev/null) || exit $?
+fi
+
 rc=0
 dotnet "$CONFGEN_W" --model "$MODEL_W" --out "$OUT_W/model" --profile "$PROFILE" --mode "$MODE" || rc=$?
 [ "$rc" -eq 0 ] || die "confgen exit $rc: no report"
@@ -197,13 +206,6 @@ pass() {
     die "harness --paced $1 exit $rc: no report"
   fi
 }
-
-env -u MSYS_NO_PATHCONV bash "$HERE/stage.sh" "$REF" "$OUT/stage" recogniser \
-  ${BUFFER:+--buffer "$BUFFER" --window "$WINDOW"} || die "$REF: stage failed"
-(cd "$OUT/stage" && dotnet build -v q --nologo) || die "$REF: build failed"
-if [ -n "$GRAMMAR" ]; then
-  (cd "$OUT/stage" && dotnet run --no-build -- --grammar --grammar-file "$GRAMMAR_W" >/dev/null) || exit $?
-fi
 
 if [ -n "$CONDITION" ]; then
   (cd "$OUT/stage" && dotnet run --no-build -- ${GRAMMAR:+--grammar-file "$GRAMMAR_W"} --bench condition --dump "$OUT_W/dump.jsonl" \
