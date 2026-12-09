@@ -20,7 +20,9 @@ namespace VoXR.Commands
         /// "hundred" and "thousand" -- within the definition's MinWords/MaxWords range.
         /// </summary>
         /// <remarks>
-        /// The matched value is those words as spoken: "orient heading two seven zero" fills the
+        /// The matched value is those words as spoken, with sound-alikes normalised to their
+        /// digits ("one to four four" fills it with <c>"one two four four"</c>):
+        /// "orient heading two seven zero" fills the
         /// slot with <c>"two seven zero"</c>, never <c>"270"</c>, so <c>int.TryParse</c> on it
         /// always fails silently. Convert with <see cref="VoxrNumberParser.ParseDigitSequence"/>
         /// or <see cref="VoxrNumberParser.ParseCardinal"/>.

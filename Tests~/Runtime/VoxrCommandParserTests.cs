@@ -4902,6 +4902,12 @@ namespace VoXR.Tests.Runtime
                         + "\"switch to weapons\" and \"switch to navigation\""
                 )
             );
+            // Information, not a warning: the demo grammar holds "two" and "to", so sound-alike
+            // matching reports its live pairs at construction (sound-alike-matching A16).
+            LogAssert.Expect(
+                UnityEngine.LogType.Log,
+                new Regex("Sound-alike pairs live in this grammar")
+            );
 
             var parser = new VoxrCommandParser(DemoGrammar.AllSlots(), DemoGrammar.AllCommands());
 

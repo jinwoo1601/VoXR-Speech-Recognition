@@ -14,7 +14,8 @@ namespace VoXR.Commands
 
         /// <summary>
         /// The matched value. For a <see cref="VoxrSlotType.NumberSequence"/> slot this is the
-        /// number words as spoken ("two seven zero"), never a numeric string ("270") -- convert
+        /// number words as spoken, with sound-alikes normalised to their digits ("one to four
+        /// four" heard yields "one two four four"), never a numeric string ("270") -- convert
         /// with <see cref="VoxrNumberParser"/>. For an <see cref="VoxrSlotType.Enumerated"/> slot
         /// it is the canonical value, so a spoken alias arrives already resolved ("jackals"
         /// yields "jackal").
@@ -110,7 +111,8 @@ namespace VoXR.Commands
         /// </summary>
         /// <remarks>
         /// The value's shape depends on the slot type. For a
-        /// <see cref="VoxrSlotType.NumberSequence"/> slot it is the number words as spoken --
+        /// <see cref="VoxrSlotType.NumberSequence"/> slot it is the number words as spoken, with
+        /// sound-alikes normalised to their digits --
         /// "orient heading two seven zero" yields <c>"two seven zero"</c>, not <c>"270"</c>, so
         /// <c>int.TryParse</c> on the result always fails silently. Convert with
         /// <see cref="VoxrNumberParser.ParseDigitSequence"/> for digit-by-digit utterances or

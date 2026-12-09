@@ -50,7 +50,11 @@ SOURCES=(
   Runtime/Commands/VoxrMatchDiagnostics.cs
   Runtime/VoxrResult.cs
 )
-OPTIONAL=()
+# Staged when the revision has it: sound-alike-matching added it, and a ref from before that
+# stages without it.
+OPTIONAL=(
+  Runtime/Commands/VoxrSoundAlikes.cs
+)
 
 # The recogniser stage's closure. Not staged: Runtime/Native/BridgeNative.cs and
 # Runtime/ModelExtractor.cs (the rig's stand-ins take their place); EditorMicBackend.cs,
@@ -75,7 +79,7 @@ if [ "$LAYER" = "recogniser" ]; then
     Runtime/VoxrGrammarValidator.cs
     Runtime/Testing/VoxrWavReader.cs
   )
-  OPTIONAL=(
+  OPTIONAL+=(
     Runtime/EndpointerOverlay.cs
     Runtime/VoxrEndpointerProfile.cs
     Runtime/VoxrListeningMode.cs
