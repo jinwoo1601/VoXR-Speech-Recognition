@@ -324,10 +324,10 @@ namespace VoXR.Tests.Runtime
                 new VoxrSlotDefinition("unit", new[] { "degrees", "won" }),
             };
 
-        // An optional literal takes a heard word through a pair only when the rest of the
-        // pattern cannot match that word exactly there. A number slot takes a true digit, and a
-        // later literal its own word, so in each case below the literal is left out, as the
-        // switched-off matcher leaves it. The slot reads the digit (null: no slot to read).
+        // An optional literal may take a heard word through a pair, and a pattern that took one
+        // is also matched exactly. In each case below the reading that leaves the literal out, as
+        // the switched-off matcher leaves it, scores at least as high, so it is the one returned.
+        // The slot reads the digit (null: no slot to read).
         static readonly object[] OptionalLiteralCases =
         {
             new object[] { P("turn", "?to", "{heading}"), "turn two seven zero", Pair("to", "two"), "heading", "two seven zero" },
@@ -366,6 +366,49 @@ namespace VoXR.Tests.Runtime
 
             Assert.IsTrue(cmd.HasValue);
             Assert.AreEqual(1f, cmd.Value.Score, "the optional literal took \"two\" as \"to\"");
+        }
+
+        static VoxrSlotDefinition[] PairWinsSlots() =>
+            new[]
+            {
+                VoxrSlotDefinition.NumberSequence("heading", minWords: 3, maxWords: 3),
+                VoxrSlotDefinition.NumberSequence("n", minWords: 1, maxWords: 1),
+                VoxrSlotDefinition.NumberSequence("range", minWords: 1, maxWords: 2),
+                new VoxrSlotDefinition("weapon", new[] { "rifle", "two handed sword" }),
+            };
+
+        // The same patterns where the reading through the pair scores higher: with the literal
+        // left out, the slot reads the extra word and the pattern falls short. Each fires as the
+        // hand-written twin, with the optional literal written as the word heard, fires today.
+        static readonly object[] OptionalLiteralPairWinsCases =
+        {
+            new object[] { P("turn", "?to", "{heading}"), P("turn", "?two", "{heading}"), "turn two two seven zero", "heading", "two seven zero" },
+            new object[] { P("wait", "?for", "{n}", "seconds"), P("wait", "?four", "{n}", "seconds"), "wait four four seconds", "n", "four" },
+            new object[] { P("close", "?to", "{range}", "clicks"), P("close", "?two", "{range}", "clicks"), "close two two three clicks", "range", "two three" },
+            new object[] { P("switch", "?to", "{weapon}"), P("switch", "?two", "{weapon}"), "switch two rifle", "weapon", "rifle" },
+        };
+
+        [TestCaseSource(nameof(OptionalLiteralPairWinsCases))]
+        public void A3_LiteralSide_OptionalLiteral_TakesThePairWhereThatReadingScoresHigher(
+            string[] pattern,
+            string[] twin,
+            string heard,
+            string slot,
+            string value
+        )
+        {
+            var original = new VoxrCommandParser(PairWinsSlots(), new[] { Cmd("set", pattern) }).Parse(heard);
+            var throughTwin = new VoxrCommandParser(
+                PairWinsSlots(),
+                new[] { Cmd("set", twin) },
+                soundAlikes: VoxrSoundAlikeOptions.Off
+            ).Parse(heard);
+
+            Assert.AreEqual(1, original.Length, $"\"{heard}\" fires one command");
+            Assert.AreEqual(1f, original[0].Command.Score, "every element matched");
+            Assert.AreEqual(value, original[0].Command.GetSlot(slot));
+            Assert.AreEqual(throughTwin[0].Command.Score, original[0].Command.Score, 0f, "as the twin scores");
+            Assert.AreEqual(throughTwin[0].Command.GetSlot(slot), original[0].Command.GetSlot(slot));
         }
 
         // ---------- A4: guard (a) ----------
@@ -419,11 +462,12 @@ namespace VoXR.Tests.Runtime
             Assert.AreEqual("four", cmd.Value.GetSlot("b"));
         }
 
-        // Guard (b) refuses any word the pattern can match exactly next after the slot. That is
-        // every element up to and including the first required one, since each optional before
-        // it may be left out. Each utterance below matches exactly with the switch off, so
-        // switched on it must fire the same command. The design promises it in Dynamics and
-        // failure modes: where an exact match existed, it still wins.
+        // Guard (b) refuses only the word of the element right after the slot. Past an optional
+        // element or a slot, the run may take a word a later element asks for; the pattern is then
+        // also matched exactly, and that reading scores higher and is the one returned. Each
+        // utterance below matches exactly with the switch off, so switched on it must fire the
+        // same command. The design promises it in Dynamics and failure modes: where an exact
+        // match existed, it still wins.
         static VoxrCommand FiresAsSwitchedOff(
             VoxrSlotDefinition[] slots,
             VoxrCommandDefinition command,
@@ -523,9 +567,10 @@ namespace VoXR.Tests.Runtime
         }
 
         // The matcher goes on past a required slot it misses, so the literal after that slot can
-        // still match next, and guard (b) looks past the slot to it. With a resolver registered
-        // the missed slot costs nothing and the exact reading scores 1.0; without one it scores
-        // less. Either way it has to come back unchanged.
+        // still match next, and the exact reading, which leaves "to" for it, outscores the run
+        // that took it. With a resolver registered the missed slot costs nothing and the exact
+        // reading scores 1.0; without one it scores less. Either way it has to come back
+        // unchanged.
         [TestCase("{unit}", "{b}", null)]
         [TestCase("{unit}", "{b}", "unit")]
         [TestCase("{b}", "{c}", null)]
@@ -555,6 +600,28 @@ namespace VoXR.Tests.Runtime
             Assert.AreEqual(1, results.Length, "the command is read, not lost");
             Assert.AreEqual("one", results[0].Command.GetSlot("a"));
             Assert.AreEqual("four", results[0].Command.GetSlot(lastSlot.Trim('{', '}')));
+        }
+
+        // The other way round: the word a later literal asks for is a digit the speaker said, and
+        // only the run that reads it as one completes the pattern.
+        static readonly object[] GuardBLaterLiteralCases =
+        {
+            new object[] { P("set", "{a}", "{unit}", "to", "{b}"), "set one to degrees to four", new[] { "a=one two", "unit=degrees", "b=four" } },
+            new object[] { P("dial", "{a}", "{b}", "to", "now"), "dial one to four five to now", new[] { "a=one two four", "b=five" } },
+        };
+
+        [TestCaseSource(nameof(GuardBLaterLiteralCases))]
+        public void A5_GuardB_AWordALaterLiteralAsksFor_ReadsAsADigitWhereThatScoresHigher(
+            string[] pattern,
+            string heard,
+            string[] slots
+        )
+        {
+            var results = new VoxrCommandParser(GuardBSlots(), new[] { Cmd("set", pattern) }).Parse(heard);
+
+            Assert.AreEqual(1, results.Length, $"\"{heard}\" fires one command");
+            Assert.AreEqual(1f, results[0].Command.Score, "every element matched");
+            CollectionAssert.AreEqual(slots, Array.ConvertAll(results[0].Command.Slots, slot => slot.ToString()));
         }
 
         // ---------- A6: guard (c) ----------
@@ -708,6 +775,73 @@ namespace VoXR.Tests.Runtime
                 "the higher literal count still wins, however many sound-alikes it took"
             );
         }
+
+        [Test]
+        public void A8_TwoReadingsOfOnePatternTie_TheExactReadingWins()
+        {
+            // Both readings score 1.0: "two" taken for "to" leaves range "three", and with the
+            // literal left out range reads "two three".
+            var parser = new VoxrCommandParser(
+                PairWinsSlots(),
+                new[] { Cmd("close", P("close", "?to", "{range}", "clicks")) }
+            );
+
+            var results = parser.Parse("close two three clicks");
+
+            Assert.AreEqual(1, results.Length);
+            Assert.AreEqual(1f, results[0].Command.Score);
+            Assert.AreEqual("two three", results[0].Command.GetSlot("range"), "the exact reading");
+        }
+
+        [Test]
+        public void A8_AReadingTheComparatorRefuses_NeverBeatsAnAdmittedExactReading()
+        {
+            // Through the pair, {?a} reads "too three seven" and its credit lifts the score to 0.5,
+            // but "too" and "now" are then both missed against one matched: no candidate. The
+            // exact reading scores 0.4 with "too" matched, and is the one returned.
+            var results = ParsesAsSwitchedOff(
+                OptionalLiteralSlots(),
+                Cmd("set", P("set", "{?a}", "{?unit}", "too", "now")),
+                "set too three seven",
+                Pair("two", "too")
+            );
+
+            Assert.AreEqual(1, results.Length, "the command is read, not lost");
+        }
+
+#if UNITY_EDITOR
+        [Test]
+        public void A16_TheDebugRecordCarriesTheReadingReturned()
+        {
+            var parser = new VoxrCommandParser(
+                PairWinsSlots(),
+                new[]
+                {
+                    Cmd("turn", P("turn", "?to", "{heading}")),
+                    Cmd("close", P("close", "?to", "{range}", "clicks")),
+                }
+            );
+
+            parser.Parse("turn two two seven zero");
+            var throughPair = parser.LastParseDiagnostics[0].Substitutions;
+            Assert.AreEqual(1, throughPair.Length, "the reading through the pair won");
+            Assert.AreEqual("two", throughPair[0].Heard);
+            Assert.AreEqual("to", throughPair[0].Written);
+            Assert.AreEqual(1, throughPair[0].Position);
+
+            parser.Parse("close two three clicks");
+            CollectionAssert.IsEmpty(
+                parser.LastParseDiagnostics[0].Substitutions,
+                "the exact reading won the tie and took no pair"
+            );
+
+            parser.Parse("turn two seven zero");
+            CollectionAssert.IsEmpty(
+                parser.LastParseDiagnostics[0].Substitutions,
+                "the exact reading scored higher"
+            );
+        }
+#endif
 
         // ---------- A9: one predicate everywhere (parse side; the eager checks are below) ----------
 
