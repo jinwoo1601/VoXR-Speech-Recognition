@@ -51,14 +51,14 @@ download size.
   command, as it could before. And next to a number slot a to/two word is
   read by fixed rules, not by what was meant (see
   [the entry below](#a-sound-alike-beside-a-number-slot-is-read-by-a-fixed-rule-not-by-what-was-meant)).
-  A reading that takes a pair at one word and declines it at another is never
-  tried, so `turn ?to {heading}`, `heading` three words wide, heard as
-  `turn two seven to` (a heading of two seven two) does not fire, as it did
-  not with the switch off: through the pairs the optional "to" takes the first
-  "two", and exactly, the last "to" is not a digit.
-  A pattern that took a word through a pair is also matched exactly, and the
-  exact reading is kept unless the other scores higher, so no pattern scores
-  lower than with the switch off. The result can still differ from the
+  A pattern that took a word through a pair is also matched exactly and, when
+  a literal took it, with pairs inside number runs only and every literal
+  exact. The best reading is kept, and an equal score goes to the exact one,
+  so no pattern scores lower than with the switch off. `turn ?to {heading}`,
+  `heading` three words wide, heard as `turn two seven to` (a heading of two
+  seven two) fires with `heading` = `"two seven two"` through the number-run
+  reading. A reading that takes a pair at one literal and declines one at
+  another literal is never tried. The result can still differ from the
   switched-off one in the shapes that entry lists: a sound-alike at the
   start of a number run, a required homophone literal right before a number
   slot, a number slot or an optional literal that ends its pattern ahead of
@@ -1378,12 +1378,13 @@ deliberate trade-offs rather than oversights.
   `substitutions` entry at the slot's edge. Or the next command in the same
   utterance does not fire, or a fragment of a command comes ahead of the
   command itself.
-- **Repro**: five shapes, all with the built-in pairs and sound-alike matching
-  on (the default). Each pattern is read twice, with every pair it can take
-  and with none, and the exact reading is kept unless the other scores
-  higher (see
-  [Two readings, and the better one wins](Documentation~/command-recognition.md#two-readings-and-the-better-one-wins)),
-  so in each shape below the reading through the pair scores higher or the
+- **Repro**: five shapes, all with sound-alike matching on (the default) and
+  the built-in pairs unless a shape says otherwise. Each pattern that took a
+  pair is read with every pair it can take, with none, and, when a literal
+  took one, with pairs inside number runs only, and the best reading is kept
+  (see
+  [Three readings, and the best one wins](Documentation~/command-recognition.md#three-readings-and-the-best-one-wins)),
+  so in each shape below a reading through a pair scores higher or the
   difference comes from another command.
   - **A sound-alike at the start of the run.** Register `set heading {heading}`
     with `heading` a `NumberSequence` slot one to three words wide, in a grammar
@@ -1398,8 +1399,15 @@ deliberate trade-offs rather than oversights.
     "two", and the wrong one when the speaker dropped "to" and meant
     twenty-three. Before, the literal missed and `range` read `"two three"`
     at `0.75`. An optional literal there, `close ?to {range} clicks`, gives
-    `"two three"`, as before: both readings score `1.0`, and the exact one is
-    kept.
+    `"two three"`, as before: the readings score `1.0`, and the exact one is
+    kept. Where the slot would be left short without the word, the reading
+    with pairs in number runs only gives the word to the slot instead, and
+    the literal misses. With `close to {range}`, `range` one or two words
+    wide, the transcript `close two to` fires with `range` = `"two two"` at
+    `0.67`. With The Long Burn's `five`→`fire` added, in a grammar that also
+    holds `cease fire`, the survey's `close two fire`, said as "close to
+    five", fires with `range` = `"two five"` at `0.67`. Before, neither
+    fired.
   - **A number slot that ends its pattern, ahead of the next command.**
     Register `set heading {heading}`, `heading` exactly three words wide, and
     `to base now`. Say "set heading one two to base now". Read exactly, the
@@ -1431,15 +1439,19 @@ deliberate trade-offs rather than oversights.
   the choice of reading in `TryMatchScored`, and by comparing the parser with
   the switch on and off over random grammars on the parser rig. The parser
   tests fire the survey's `close two three clicks` the required-literal way,
-  at a score of `1.0`. None of the shapes has been reported from a game.
+  at a score of `1.0`, and its `close two fire`, with The Long Burn's pairs,
+  the number-run way, with `range` = `"two five"`. `close two fire` is a
+  logged game utterance, which fired nothing at the time; no misreading in
+  these shapes has been reported from a game.
 - **Root cause**: the transcript alone cannot say which word was meant. The
   design allows a sound-alike to start a run when a true digit follows it.
-  Guard (b) keeps a word only for the literal right after the slot. The two
+  Guard (b) keeps a word only for the literal right after the slot. The
   readings keep a pair wherever it scores higher: a required literal that
-  matches scores more than one that misses, so it takes the word first, and
+  matches scores more than one that misses, so it takes the word first
+  unless that leaves the slot short and the number-run reading fills it, and
   a slot or an optional literal that ends its pattern can take the next
-  command's first word when that fills its own pattern better. Neither
-  reading looks past the pattern's end. A literal's reading is the one a
+  command's first word when that fills its own pattern better. No reading
+  looks past the pattern's end. A literal's reading is the one a
   hand-written twin pattern would have given.
 - **Workaround**:
   - Where a number slot ends its pattern, give it a `minWords` the spoken
