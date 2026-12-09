@@ -4,7 +4,7 @@
 
 Converts spoken number words into integers.
 
-**Every consumer of a `NumberSequence` slot needs this class.** `VoxrCommand.GetSlot()` returns the words as spoken — `"two seven zero"`, never `"270"` — so `int.TryParse` on a `NumberSequence` slot fails on every utterance and yields `0` without throwing. The parser uses `DigitVocabulary` to decide which tokens a slot may consume, but it never converts the value; that conversion is the handler's job.
+**Every consumer of a `NumberSequence` slot needs this class.** `VoxrCommand.GetSlot()` returns the words as spoken, with sound-alikes normalised to their digits — `"two seven zero"`, never `"270"` — so `int.TryParse` on a `NumberSequence` slot fails on every utterance and yields `0` without throwing. The parser uses `DigitVocabulary` to decide which tokens a slot may consume, plus a live [sound-alike](../command-recognition.md#sound-alike-matching) next to a digit, which it writes back as that digit. Heard as `one to four four`, the value is `"one two four four"`. Every word of the value is therefore in `DigitVocabulary`. The parser never converts the value; that conversion is the handler's job.
 
 ## Members
 

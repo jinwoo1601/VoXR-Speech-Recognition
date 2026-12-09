@@ -198,7 +198,8 @@ public class CommandDemo : MonoBehaviour
 
     // --- NumberSequence slots ---
 
-    // A NumberSequence slot holds the words as spoken: cmd.GetSlot("heading") is
+    // A NumberSequence slot holds the words as spoken, with sound-alikes normalised to
+    // their digits: cmd.GetSlot("heading") is
     // "two seven zero", never "270". int.TryParse on it fails on every utterance and
     // silently yields 0 — convert with VoxrNumberParser instead.
     void LogHeading(VoxrCommand cmd)

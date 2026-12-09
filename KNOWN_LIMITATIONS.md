@@ -29,6 +29,55 @@ download size.
   speech on device**, and has **not** been re-tested there since; the in-headset
   A/B against this and the other documented confusion pairs has not been run.
   Treat #45 as a plausible mitigation, not a fix.
+- **What sound-alike matching now covers**: the parser reads the swap; the
+  decoder still makes it.
+  [Sound-alike matching](Documentation~/command-recognition.md#sound-alike-matching),
+  on by default, accepts a heard word as the written word it sounds like
+  whenever both words are in the active grammar. A literal "to" heard as "two"
+  now matches, so `switch two weapons` matches `["switch", "to", "weapons"]`
+  with no hand-written twin pattern, in any grammar that also holds "two" (a
+  `NumberSequence` slot puts it there). Inside a number slot, "to" next to a
+  digit counts as "two", so `range to track one to four four` fires
+  `range to track {track}` with `track` = `"one two four four"`
+  ([#219](https://github.com/jinwoo1601/VoXR-Speech-Recognition/issues/219)).
+  The built-in pairs are the true homophones two/to/too, four/for/fore,
+  one/won and eight/ate.
+- **What it leaves**: the decoder still mishears, and the grammar sent to it is
+  unchanged, so the transcript and `RawText` still say `two`. Near
+  sound-alikes such as "full", "fire", "forward" or "on" for a digit are not
+  built in; add them as pairs on `VoxrCommandRecogniser` if your logs show
+  them. Enumerated slots are not covered; add an alias instead. A phrasing
+  retired from the grammar can still decode, through a swap, into a live
+  command, as it could before. And next to a number slot a to/two word is
+  read by fixed rules, not by what was meant (see
+  [the entry below](#a-sound-alike-beside-a-number-slot-is-read-by-a-fixed-rule-not-by-what-was-meant)).
+  A pattern that took a word through a pair is also matched exactly; when an
+  optional literal took it, with optional literals exact and every other pair
+  kept; and when a number run took it, with number runs exact and every other
+  pair kept. The best reading is kept, and an equal score goes to the one
+  that took fewer pairs, so the exact one wins every tie it is in, and no
+  pattern scores lower than with the switch off.
+  `turn ?to {heading}`, `heading` three words wide, heard as
+  `turn two seven to` (a heading of two seven two) fires with `heading` =
+  `"two seven two"` through the reading with the optional literal exact, and
+  `go to {a} ?please to {b}` heard as `go two one to four` fires with `a` =
+  `"one"` and `b` = `"four"` through the reading with number runs exact. A
+  reading that declines a pair on a required literal and keeps the pairs in
+  number runs, keeps the pairs on required literals and declines them both
+  on optional literals and in number runs, keeps the pairs on optional
+  literals and declines them on required literals and in number runs, takes
+  a pair at one optional
+  literal and declines one at another, or takes pairs in one number run and
+  declines them in another, is never tried. `set {a} ?please to {b}` heard
+  as `set one to four to` gives `b` = `"four"`, as with the switch off, and
+  `set ?for won {d} ?too to` heard as `set one one to` scores `0.78`, where
+  its twin `set ?for one {d} ?too to` scores `1.0`, so a pattern can still
+  read an utterance worse than its hand-written twin. The result can still differ from the
+  switched-off one in the shapes that entry lists: a sound-alike at the
+  start of a number run, a required homophone literal right before a number
+  slot, a number slot or an optional literal that ends its pattern ahead of
+  the next command, and an earlier fragment, such as a command said twice,
+  matched through a pair.
 - **Repro**: Say "switch to weapons". VOSK transcribes `switch two weapons`.
   Observed in human speech on Quest (v2.5 test matrix Phase 4.5); not re-tested
   since #45. The TTS fixture for the same phrase has always been recognised
@@ -42,6 +91,14 @@ download size.
   `["switch", "to", "weapons"]` — but VOSK never feeds it the right phonemes
   to match.
 - **Workaround**:
+  - Keep sound-alike matching on (the default). It replaces the hand-written
+    twin pattern (`["switch", "two", "weapons"]` beside
+    `["switch", "to", "weapons"]`) for the homophone pairs. A twin you keep
+    still works, and still wins its tie because it matches exactly; the
+    parser's construction-time report names each twin the table now covers.
+    Pruning one also removes its phrase from the decoder's grammar, which can
+    change what the decoder returns, and can lower a score in the mixes
+    above, so measure before you prune.
   - Prefer alternate patterns that avoid short function words. The sample's
     `mode_weapons` command uses both `["switch", "to", "weapons"]` and
     `["weapons", "mode"]`; the latter recognises reliably.
@@ -138,6 +195,11 @@ download size.
   with "to"/"too" and the acoustic posterior for this phoneme cluster is flat.
   The grammar constraint only narrows the candidate list; it doesn't sharpen
   the posterior.
+- **Sound-alike matching does not change this.** It accepts "to" or "too" for
+  "two" (and "two" for either) by word, after decoding; it does not touch
+  confidence. A "two" the decoder returned, or a "to" read as "two" inside a
+  number slot, carries whatever confidence the decoder gave that word, and the
+  `minConfidence` gate reads it like any other word's.
 - **Workaround**: None. If you set `minConfidence` too strictly, NumberSequence
   commands containing "two" will be rejected. The default `minConfidence=0.4`
   accommodates this; don't push it above 0.5 unless you've verified your
@@ -987,6 +1049,28 @@ deliberate trade-offs rather than oversights.
   resolved path with a runtime test through `InjectText`, where a resolver can
   actually be registered.
 
+### The batch test runner matches with the built-in sound-alike pairs, not the recogniser's settings
+
+- **Symptom**: A corpus case passes in the batch test runner and behaves
+  differently through `VoxrCommandRecogniser`, or the reverse, on a recogniser
+  whose sound-alike settings are not the defaults.
+- **Repro**: On the recogniser, add the pair `four`→`full` to
+  `soundAlikePairsAdded`, with a `NumberSequence` slot and a pattern holding
+  "full" in the grammar. "range to track one two full four" fires through
+  `InjectText` with the track read as "one two four four". The same text as a
+  batch case finds no track, because the runner never saw the pair. Switching
+  `soundAlikeMatching` off gives the opposite split: the runner still reads
+  "one to four four" as "one two four four", and the recogniser does not.
+- **Where seen**: found while documenting sound-alike matching, by reading
+  `Runtime/Testing/VoxrBatchTestRunner.cs`: both constructors build their
+  parser with no sound-alike options, which is the default of on with the
+  built-in pairs. Not observed in a consumer's corpus.
+- **Root cause**: the runner builds its own parser and takes no sound-alike
+  settings, and the Batch Test window has no fields for them.
+- **Workaround**: run cases that depend on added or switched-off pairs, or on
+  the switch being off, through `InjectText` on a configured recogniser.
+  Read a batch result on such a case as "what the defaults do".
+
 ### Default `bufferWindow` is too short for split commands on Quest 3
 
 - **Repro**: Speak a two-part command with a deliberate mid-command pause:
@@ -1301,6 +1385,108 @@ deliberate trade-offs rather than oversights.
   remove the duplicate pattern, or differentiate the two in more than one element.
   If two intents genuinely share a phrasing, register the pattern under one intent
   and branch in your handler.
+
+### A sound-alike beside a number slot is read by a fixed rule, not by what was meant
+
+- **Symptom**: A command fires with a number slot one digit longer or one digit
+  shorter than the speaker meant, and the session log's attempt lists a
+  `substitutions` entry at the slot's edge. Or the next command in the same
+  utterance does not fire, or a fragment of a command comes ahead of the
+  command itself.
+- **Repro**: five shapes, all with sound-alike matching on (the default) and
+  the built-in pairs unless a shape says otherwise. Each pattern that took a
+  pair is read with every pair it can take and with none; when an optional
+  literal took one, with optional literals exact and every other pair kept;
+  and when a number run took one, with number runs exact and every other pair
+  kept. The best reading is kept (see
+  [Four readings, and the best one wins](Documentation~/command-recognition.md#four-readings-and-the-best-one-wins)),
+  so in each shape below a reading through a pair scores higher or the
+  difference comes from another command.
+  - **A sound-alike at the start of the run.** Register `set heading {heading}`
+    with `heading` a `NumberSequence` slot one to three words wide, in a grammar
+    that uses "to" in some other pattern. Say "set heading to five". The parser
+    reads "to" as "two", because a true digit follows it, and fires with
+    `heading` = `"two five"`. Before sound-alike matching the slot missed and
+    the command did not fire.
+  - **A required homophone literal right before the slot.** With
+    `close to {range} clicks` and `range` one or two words wide, the transcript `close two three clicks` matches
+    the literal "to" as "two" and gives `range` = `"three"` at `1.0`. That is
+    the right reading when the speaker said "to" and the decoder returned
+    "two", and the wrong one when the speaker dropped "to" and meant
+    twenty-three. Before, the literal missed and `range` read `"two three"`
+    at `0.75`. An optional literal there, `close ?to {range} clicks`, gives
+    `"two three"`, as before: the readings score `1.0`, and the exact one is
+    kept. Where the slot would be left short without the word, the exact
+    reading, in which the literal misses and the slot reads the word as a
+    digit, scores higher and is kept, as with the switch off. With
+    `close to {range}`, `range` one or two words wide, the transcript
+    `close two to` gives `range` = `"two"` at `0.5`, and does not fire.
+  - **A number slot that ends its pattern, ahead of the next command.**
+    Register `set heading {heading}`, `heading` exactly three words wide, and
+    `to base now`. Say "set heading one two to base now". Read exactly, the
+    heading is one word short; read through the pair, "to" is "two" and the
+    heading is full, so that reading wins: it fires `heading` =
+    `"one two two"`, and `to base now` does not fire. Before, `to base now`
+    fired at `0.6` and `set heading` did not fire. With `heading` one to three
+    words wide, both readings fill the slot, they tie, and the exact one is
+    kept: both commands fire, with `heading` = `"one two"`.
+  - **An optional literal that ends its pattern, ahead of the next command.**
+    Register `go now ?to` and `two ahead now`. Say "go two ahead now". Read
+    through the pair, `?to` takes "two", and its credit lifts `go now`, which
+    misses "now", from `0.33` to `0.6`, so `go now` fires and `two ahead now`,
+    left without its first word, does not. Before, `two ahead now` fired at
+    `1.0`. Where the rest of the pattern matches, the exact reading already
+    scores `1.0` and is kept: `wait ?for` beside `four stop`, heard as
+    `wait four stop`, fires both.
+  - **An earlier fragment matched through a pair.** Selection ranks the
+    earliest start above the score, so a fragment that matches only through
+    a pair comes ahead of a later, better match. With `set {b}`, `b` one or
+    two words wide, beside `switch to weapons`, the transcript
+    `set to three set three` gives `b` = `"two three"` and then
+    `b` = `"three"`, where before only the second attempt matched. The
+    fragment can also be another command's opening words. Over 120,000 random
+    utterances on the parser rig, 28 had such a fragment come first switched
+    on; in none of them did a command that fired switched off stop firing.
+- **Where seen**: found while documenting sound-alike matching, by reading the
+  guards in `Runtime/Commands/VoxrCommandParser.cs` (`IsDigitSoundAlike`) and
+  the choice of reading in `TryMatchScored`, and by comparing the parser with
+  the switch on and off over random grammars on the parser rig. The parser
+  tests fire the survey's `close two three clicks` the required-literal way,
+  at a score of `1.0`. None of the shapes has been reported from a game.
+- **Root cause**: the transcript alone cannot say which word was meant. The
+  design allows a sound-alike to start a run when a true digit follows it.
+  Guard (b) keeps a word only for the literal right after the slot. The
+  readings keep a pair wherever it scores higher: a required literal that
+  matches scores more than one that misses, so it takes the word first, and
+  a slot or an optional literal that ends its pattern can take the next
+  command's first word when that fills its own pattern better. No reading
+  looks past the pattern's end. A hand-written twin pattern takes its word
+  exactly in every reading, so it can read the word differently, in either
+  direction. `set to {a} {b}`, `a` one to three words and `b` one word,
+  heard as `set two two seven one`, keeps the exact reading, `a` =
+  `"two two seven"` and `b` = `"one"` at `0.75`, where the twin
+  `set two {a} {b}` gives `a` = `"two seven one"` and leaves `b` unfilled.
+- **Workaround**:
+  - Where a number slot ends its pattern, give it a `minWords` the spoken
+    digits always reach. The exact reading then fills the slot, and the
+    reading through the pair can at best tie it. With `heading` one to three
+    words wide, `set heading one two to base now` fires both commands.
+  - Do not end a pattern with an optional homophone literal, such as `?to`
+    or `?for`, in a grammar where another command starts with its
+    sound-alike.
+  - Where the speaker says "to" before the number, write it into the pattern
+    (`set heading to {heading}`). Adding that pattern beside
+    `set heading {heading}` moves the hazard rather than removing it: it then
+    wins "set heading two five zero" on literal count and reads `"five zero"`.
+  - Switch off the built-in pair in the direction that misreads for your
+    grammar, on `builtInSoundAlikePairsSwitchedOff`: `two`→`to` stops "to"
+    being read as a digit (and gives up the
+    [#219](https://github.com/jinwoo1601/VoXR-Speech-Recognition/issues/219)
+    rescue), and `to`→`two` stops a literal "to" taking a heard "two" (and
+    gives up the twin-free `switch two weapons` match).
+  - For a command where a wrong digit is costly, set `requiresConfirmation`.
+    Score and confidence floors do not separate the two readings, because a
+    sound-alike match scores what an exact one does.
 
 ### Confidence of `-1.00` means "no data", not "zero confidence"
 

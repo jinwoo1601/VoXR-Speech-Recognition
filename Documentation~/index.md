@@ -7,7 +7,7 @@ Offline speech recognition and voice command parsing for Unity XR applications. 
 ## Getting Started
 
 - [Getting Started](getting-started.md) -- Installation, model setup, quick start examples, and the recognition lifecycle
-- [Command Recognition](command-recognition.md) -- How utterances become commands: the full parsing pipeline from audio to events, pending commands, slot resolvers, and what to do when two commands are too alike to tell apart
+- [Command Recognition](command-recognition.md) -- How utterances become commands: the full parsing pipeline from audio to events, pending commands, slot resolvers, sound-alike matching ("two" heard for "to"), and what to do when two commands are too alike to tell apart
 
 ## Guides
 
@@ -22,7 +22,7 @@ Offline speech recognition and voice command parsing for Unity XR applications. 
 
 - [VoxrSpeechRecogniser](api/speech-recogniser.md) -- Core speech recognition component: events, properties, methods
 - [VoxrCommandRecogniser](api/command-recogniser.md) -- Command parsing component: configuration, events, injection
-- [Data Types](api/data-types.md) -- VoxrResult, VoxrWord, VoxrCommand, VoxrPendingAmbiguity, VoxrListeningMode, VoxrEndpointerProfile, and related structs and enums
+- [Data Types](api/data-types.md) -- VoxrResult, VoxrWord, VoxrCommand, VoxrPendingAmbiguity, VoxrSoundAlikePair, VoxrListeningMode, VoxrEndpointerProfile, and related structs and enums
 - [Command Definitions](api/command-definitions.md) -- VoxrCommandDefinition, VoxrSlotDefinition, VoxrCommandSet
 - [ScriptableObject Assets](api/scriptable-objects.md) -- VoxrSlotAsset, VoxrCommandAsset, VoxrCommandSetAsset, VoxrTestSuiteAsset, VoxrAudioTestSuiteAsset
 - [VoxrNumberParser](api/number-parser.md) -- Digit word to integer conversion
