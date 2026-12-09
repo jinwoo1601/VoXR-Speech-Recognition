@@ -2,7 +2,7 @@
 // Purpose:  Pure C# pattern matcher: scores tokenized VOSK output against command patterns
 // Layer:    Runtime.Commands
 // Owns:     VoxrCommandParser (internal class), EagerCommitVerdict (internal enum), SiblingMember, SiblingSet (internal readonly structs), TiedSiblingRival, TiedSiblingRecord (internal structs), IRegisteredSlotNames (internal interface), RegisteredSlotNames (internal sealed class)
-// Depends:  VoxrSlotDefinition, VoxrCommandDefinition, VoxrSlotMatch, VoxrCommand, VoxrCommandResult, VoxrNumberParser, VoxrFollowUpVocabulary
+// Depends:  VoxrSlotDefinition, VoxrCommandDefinition, VoxrSlotMatch, VoxrCommand, VoxrCommandResult, VoxrNumberParser, VoxrFollowUpVocabulary, VoxrSoundAlikeTable
 // ============================================================================
 using System;
 using System.Collections.Generic;
@@ -464,6 +464,22 @@ namespace VoXR.Commands
         // Pooled StringBuilder for TryMatchNumberSequence.
         readonly System.Text.StringBuilder _numberSb = new System.Text.StringBuilder();
 
+        // The live sound-alike pairs for this grammar, built once here. Every word comparison
+        // between a pattern and what was heard, and every pattern-against-pattern check the
+        // eager gate makes, goes through it; with matching switched off it is empty, and each
+        // of those comparisons is then exact.
+        readonly VoxrSoundAlikeTable _soundAlikes;
+
+        internal VoxrSoundAlikeTable SoundAlikes => _soundAlikes;
+
+#if UNITY_EDITOR
+        // The sound-alike substitutions the candidate being scored made, and those of the
+        // round's incumbent, for the session debug log. Sized at construction to the most any
+        // one pattern can make, so recording never allocates on the parse path.
+        readonly VoxrDiagnosticSubstitution[] _matchSubstitutionBuf;
+        readonly VoxrDiagnosticSubstitution[] _bestSubstitutionBuf;
+#endif
+
         struct SlotValueEntry
         {
             public string CanonicalValue;
@@ -513,13 +529,18 @@ namespace VoXR.Commands
         // recogniser's DynamicSlotManager, or a fixed RegisteredSlotNames. A constructor
         // parameter for recordSiblingTies' reason, and held rather than copied so a registration
         // needs no rebuild. Null is today's parser.
+        //
+        // soundAlikes is the recogniser's sound-alike switch and its two pair lists. Null is the
+        // shipped default: on, with the built-in pairs. The live set is worked out here against
+        // this grammar, so a command-set switch, which builds a new parser, rebuilds it.
         public VoxrCommandParser(VoxrSlotDefinition[] slots, VoxrCommandDefinition[] commands,
             float coverageWeight = DefaultCoverageWeight,
             string[] additionalGrammarWords = null,
             string[] effectiveCancelVocabulary = null,
             bool recordSiblingTies = false,
             float minScore = DefaultMinScore,
-            IRegisteredSlotNames registeredSlots = null
+            IRegisteredSlotNames registeredSlots = null,
+            VoxrSoundAlikeOptions soundAlikes = null
         )
         {
             if (slots == null) throw new ArgumentNullException(nameof(slots));
@@ -627,6 +648,15 @@ namespace VoXR.Commands
                 }
             }
 
+            // A pair is live only when the decoder can return both its words, so the live set is
+            // read off the same word list the decoder's grammar is built from.
+            _soundAlikes = (soundAlikes ?? VoxrSoundAlikeOptions.Default).Enabled
+                ? VoxrSoundAlikeTable.Build(
+                    soundAlikes,
+                    CollectGrammarEntries(slots, commands, additionalGrammarWords)
+                )
+                : VoxrSoundAlikeTable.Off;
+
             // Which literals and slots can be the FIRST thing a pattern matches. The walk
             // takes each element from index 0 and continues past it only while that element
             // is OPTIONAL — an omitted optional lets the element behind it legitimately begin
@@ -667,6 +697,14 @@ namespace VoXR.Commands
                     }
                 }
             }
+            // A start literal begins a match on any word it can be heard as, so those words are
+            // starts too. Added before the follow-up words, which are matched exactly.
+            var writtenStarts = new List<string>(_startLiterals);
+            foreach (string literal in writtenStarts)
+            {
+                foreach (string heard in _soundAlikes.HeardFor(literal))
+                    _startLiterals.Add(heard);
+            }
             // Words the decoder can return that begin no pattern but do begin a follow-up.
             // Folded in here rather than kept separate because the predicate's question is
             // "could anything the grammar knows about start here?", and the answer for a
@@ -682,16 +720,32 @@ namespace VoXR.Commands
 
             _startSlots = startSlots.ToArray();
 
-            // Compute max slots per pattern to size reusable buffers.
+            // Compute max slots per pattern to size reusable buffers, and the most sound-alike
+            // substitutions one pattern can make: one per literal, and one per word of a number
+            // slot's widest run.
             int maxSlots = 0;
+            int maxSubstitutions = 0;
             foreach (var command in commands)
             {
                 foreach (var pattern in command.Patterns)
                 {
                     int count = 0;
+                    int substitutions = 0;
                     foreach (string element in pattern)
-                        if (ExtractSlotName(element) != null) count++;
+                    {
+                        string slotName = ExtractSlotName(element);
+                        if (slotName == null)
+                        {
+                            substitutions++;
+                            continue;
+                        }
+                        count++;
+                        var slot = slots[_slotIndex[slotName]];
+                        if (slot.Type == VoxrSlotType.NumberSequence)
+                            substitutions += slot.MaxWords;
+                    }
                     if (count > maxSlots) maxSlots = count;
+                    if (substitutions > maxSubstitutions) maxSubstitutions = substitutions;
                 }
             }
             _maxSlotsPerPattern = maxSlots > 0 ? maxSlots : 1;
@@ -702,6 +756,8 @@ namespace VoXR.Commands
             _matchSlotEndBuf = new int[_maxSlotsPerPattern];
             _bestSlotStartBuf = new int[_maxSlotsPerPattern];
             _bestSlotEndBuf = new int[_maxSlotsPerPattern];
+            _matchSubstitutionBuf = new VoxrDiagnosticSubstitution[maxSubstitutions];
+            _bestSubstitutionBuf = new VoxrDiagnosticSubstitution[maxSubstitutions];
 #endif
 
             _resultBuf = new VoxrCommandResult[Math.Max(commands.Length, 1)];
@@ -765,6 +821,7 @@ namespace VoXR.Commands
             // rather than merely adding to it.
             WarnOnSiblingDiscriminator();
             WarnOnDuplicateIntent(commands);
+            ReportSoundAlikes(commands);
         }
 
         static void AddSlotEntry(Dictionary<string, List<SlotValueEntry>> lookup,
@@ -1265,6 +1322,89 @@ namespace VoXR.Commands
             }
 
             return true;
+        }
+
+        // The sound-alike part of the construction-time report: the live pairs, and each pattern
+        // that differs from another pattern of the same command only by live pairs, which is a
+        // hand-written twin the table now covers. Information, never a warning, since neither is
+        // a defect. Silent when no pair is live, so a grammar the table cannot touch reports
+        // nothing new. Editor-only, like the authoring advice above.
+        [System.Diagnostics.Conditional("UNITY_EDITOR")]
+        void ReportSoundAlikes(VoxrCommandDefinition[] commands)
+        {
+            if (_soundAlikes.LivePairs.Count == 0)
+                return;
+
+            UnityEngine.Debug.Log(
+                "[VoxrCommandParser] Sound-alike pairs live in this grammar (written→heard): "
+                    + $"{_soundAlikes.Describe()}."
+            );
+
+            foreach (var command in commands)
+            {
+                var patterns = command.Patterns;
+                for (int p = 0; p < patterns.Length; p++)
+                {
+                    for (int q = p + 1; q < patterns.Length; q++)
+                    {
+                        int kept = p;
+                        int twin = q;
+                        string pairs = TwinPairs(patterns[p], patterns[q]);
+                        if (pairs == null)
+                        {
+                            kept = q;
+                            twin = p;
+                            pairs = TwinPairs(patterns[q], patterns[p]);
+                        }
+                        if (pairs == null)
+                            continue;
+
+                        UnityEngine.Debug.Log(
+                            $"[VoxrCommandParser] Command '{command.Intent}': pattern {twin} "
+                                + $"\"{string.Join(" ", patterns[twin])}\" differs from pattern "
+                                + $"{kept} \"{string.Join(" ", patterns[kept])}\" only by live "
+                                + $"sound-alike pairs ({pairs}), so sound-alike matching already "
+                                + "matches what it matches and it can be pruned. Pruning also "
+                                + "takes its phrase out of the decoder's grammar, which can change "
+                                + "what the decoder returns: measure on your own bench first."
+                        );
+                    }
+                }
+            }
+        }
+
+        // The live pairs a twin pattern differs from a kept one by, as "to→two", when every
+        // element they differ at is a literal of the same optionality that the kept pattern
+        // matches as heard in the twin's word. Null when they are the same pattern or differ in
+        // any other way.
+        string TwinPairs(string[] kept, string[] twin)
+        {
+            if (kept.Length != twin.Length)
+                return null;
+
+            StringBuilder pairs = null;
+            for (int i = 0; i < kept.Length; i++)
+            {
+                if (string.Equals(kept[i], twin[i], StringComparison.Ordinal))
+                    continue;
+
+                if (
+                    ExtractSlotName(kept[i]) != null
+                    || ExtractSlotName(twin[i]) != null
+                    || IsOptionalLiteral(kept[i]) != IsOptionalLiteral(twin[i])
+                )
+                    return null;
+
+                string written = StripOptionalLiteral(kept[i]);
+                string heard = StripOptionalLiteral(twin[i]);
+                if (!_soundAlikes.Matches(written, heard))
+                    return null;
+
+                pairs = pairs == null ? new StringBuilder() : pairs.Append(", ");
+                pairs.Append(written).Append('→').Append(heard);
+            }
+
+            return pairs?.ToString();
         }
 
         static bool IsElementPrefix(string[] prefix, string[] pattern)
@@ -2560,6 +2700,7 @@ namespace VoXR.Commands
                 int bestSlotCount = 0;
                 bool bestLeadingRequiredMissed = false;
                 int bestExemptedSlots = 0;
+                int bestSubstitutions = 0;
 
 #if UNITY_EDITOR
                 // The round's second-ranked candidate: what would have won had the winner not
@@ -2580,6 +2721,7 @@ namespace VoXR.Commands
                 int runnerUpConsumedEndIdx = 0;
                 int runnerUpLiteralCount = -1;
                 int runnerUpExemptedSlots = 0;
+                int runnerUpSubstitutions = 0;
 #endif
 
                 // Declared HERE, with the round's other best* locals, and not outside the loop:
@@ -2647,7 +2789,8 @@ namespace VoXR.Commands
                                 bestStartIdx,
                                 bestConsumedEndIdx,
                                 bestLiteralCount,
-                                bestExemptedSlots
+                                bestExemptedSlots,
+                                bestSubstitutions
                             );
 
                             if (order == CandidateOrder.Better)
@@ -2664,6 +2807,7 @@ namespace VoXR.Commands
                                     runnerUpConsumedEndIdx = bestConsumedEndIdx;
                                     runnerUpLiteralCount = bestLiteralCount;
                                     runnerUpExemptedSlots = bestExemptedSlots;
+                                    runnerUpSubstitutions = bestSubstitutions;
                                 }
 #endif
                                 bestScore = matchResult.Score;
@@ -2676,6 +2820,7 @@ namespace VoXR.Commands
                                 bestSlotCount = matchResult.SlotCount;
                                 bestLeadingRequiredMissed = matchResult.LeadingRequiredMissed;
                                 bestExemptedSlots = matchResult.ExemptedSlots;
+                                bestSubstitutions = matchResult.Substitutions;
 
                                 // Clear-on-adopt: a new incumbent has its own rivals, and the
                                 // old one's are about a candidate that no longer wins. This rule
@@ -2698,6 +2843,14 @@ namespace VoXR.Commands
                                     Array.Copy(_matchSlotEndBuf, _bestSlotEndBuf, matchResult.SlotCount);
 #endif
                                 }
+#if UNITY_EDITOR
+                                if (matchResult.Substitutions > 0)
+                                    Array.Copy(
+                                        _matchSubstitutionBuf,
+                                        _bestSubstitutionBuf,
+                                        matchResult.Substitutions
+                                    );
+#endif
                             }
                             // Every tied sibling rival, up to the cap — not just the first. Item
                             // 2's first-rival rule was right for an Editor diagnostic naming *a*
@@ -2826,7 +2979,8 @@ namespace VoXR.Commands
                                     runnerUpStartIdx,
                                     runnerUpConsumedEndIdx,
                                     runnerUpLiteralCount,
-                                    runnerUpExemptedSlots
+                                    runnerUpExemptedSlots,
+                                    runnerUpSubstitutions
                                 );
                                 if (runnerUpOrder == CandidateOrder.Better)
                                 {
@@ -2836,6 +2990,7 @@ namespace VoXR.Commands
                                     runnerUpConsumedEndIdx = matchResult.ConsumedEndIdx;
                                     runnerUpLiteralCount = matchResult.LiteralCount;
                                     runnerUpExemptedSlots = matchResult.ExemptedSlots;
+                                    runnerUpSubstitutions = matchResult.Substitutions;
                                 }
                             }
 #endif
@@ -2904,6 +3059,7 @@ namespace VoXR.Commands
                             ResultsBefore = _resultCount,
                             RunnerUpIntent = barredRunnerUp,
                             RunnerUpScore = barredRunnerUp != null ? runnerUpScore : -1f,
+                            Substitutions = CopyBestSubstitutions(bestSubstitutions),
                         }
                     );
 #endif
@@ -2994,6 +3150,7 @@ namespace VoXR.Commands
                         TiedRivalIsSibling = diagRivalIsSibling,
                         RunnerUpIntent = roundRunnerUp,
                         RunnerUpScore = roundRunnerUp != null ? runnerUpScore : -1f,
+                        Substitutions = CopyBestSubstitutions(bestSubstitutions),
                 });
 #endif
                 searchStart = bestEndIdx;
@@ -3013,6 +3170,18 @@ namespace VoXR.Commands
 #endif
             return _resultCount;
         }
+
+#if UNITY_EDITOR
+        VoxrDiagnosticSubstitution[] CopyBestSubstitutions(int count)
+        {
+            if (count == 0)
+                return Array.Empty<VoxrDiagnosticSubstitution>();
+
+            var copy = new VoxrDiagnosticSubstitution[count];
+            Array.Copy(_bestSubstitutionBuf, copy, count);
+            return copy;
+        }
+#endif
 
         // Appends one offerable sibling rival to the round's record, or accounts for why it was
         // not appended. Extracted from the selection loop rather than inlined there because the
@@ -3253,6 +3422,28 @@ namespace VoXR.Commands
         internal static string GenerateGrammarJson(VoxrSlotDefinition[] slots,
             VoxrCommandDefinition[] commands, string[] additionalWords = null)
         {
+            var sorted = new List<string>(CollectGrammarEntries(slots, commands, additionalWords));
+            sorted.Sort(StringComparer.Ordinal);
+
+            var sb = new System.Text.StringBuilder();
+            sb.Append('[');
+            for (int i = 0; i < sorted.Count; i++)
+            {
+                if (i > 0) sb.Append(", ");
+                sb.Append('"');
+                sb.Append(sorted[i]);
+                sb.Append('"');
+            }
+            sb.Append(']');
+
+            return sb.ToString();
+        }
+
+        // Every entry of the decoder's grammar: each phrase, and each word on its own. A word is
+        // in the grammar exactly when it is an entry, which is what the live-pair test reads.
+        static HashSet<string> CollectGrammarEntries(VoxrSlotDefinition[] slots,
+            VoxrCommandDefinition[] commands, string[] additionalWords)
+        {
             var uniqueWords = new HashSet<string>(StringComparer.Ordinal);
             var run = new List<string>();
 
@@ -3333,22 +3524,7 @@ namespace VoXR.Commands
 
             uniqueWords.Add(UnkToken);
 
-            // Build JSON array
-            var sorted = new List<string>(uniqueWords);
-            sorted.Sort(StringComparer.Ordinal);
-
-            var sb = new System.Text.StringBuilder();
-            sb.Append('[');
-            for (int i = 0; i < sorted.Count; i++)
-            {
-                if (i > 0) sb.Append(", ");
-                sb.Append('"');
-                sb.Append(sorted[i]);
-                sb.Append('"');
-            }
-            sb.Append(']');
-
-            return sb.ToString();
+            return uniqueWords;
         }
 
         // Adds a word sequence as one phrase entry, plus every word individually.
@@ -3390,7 +3566,15 @@ namespace VoXR.Commands
         {
             public float Score;
             public int LiteralCount;
-            public int SlotCount;
+
+            // Both bounded by one pattern's length, so two ushorts share the four bytes SlotCount
+            // alone took as an int, and the struct stays 32 bytes (see the layout note below).
+            public ushort SlotCount;
+
+            // How many heard words matched through a live sound-alike pair rather than exactly.
+            // The last key CompareCandidate ranks on: of two candidates equal on everything else,
+            // the one that took fewer sound-alikes wins, so an exact twin beats its original.
+            public ushort Substitutions;
 
             // Whether any REQUIRED slot in the pattern matched nothing — the command is
             // therefore missing an argument. Drives the eager gate's completeness condition
@@ -3507,7 +3691,9 @@ namespace VoXR.Commands
         // Candidate ordering, shared by ParseInternal and TryEagerCommit so the eager verdict
         // never names a pattern the flush would not fire. Earliest start wins, then highest
         // score, then fewer exempted slots (DR-9), then the longer consumed span, then literal
-        // count, with registration order as the final deterministic fallback.
+        // count, then fewer sound-alike substitutions, with registration order as the final
+        // deterministic fallback. The substitution key sits after every other so that no
+        // ordering that existed before it changes: it only splits what used to be a tie.
         //
         // That invariant read "the eager verdict always names the pattern the subsequent flush
         // will fire" until issue #74's DR-5 had TryEagerCommit REFUSE on a sibling tie. The old
@@ -3534,7 +3720,8 @@ namespace VoXR.Commands
             int bestStartIdx,
             int bestConsumedEndIdx,
             int bestLiteralCount,
-            int bestExemptedSlots
+            int bestExemptedSlots,
+            int bestSubstitutions = 0
         )
         {
             if (candidate.Score <= 0f)
@@ -3596,6 +3783,10 @@ namespace VoXR.Commands
                 return candidate.LiteralCount > bestLiteralCount
                     ? CandidateOrder.Better
                     : CandidateOrder.Worse;
+            if (candidate.Substitutions != bestSubstitutions)
+                return candidate.Substitutions < bestSubstitutions
+                    ? CandidateOrder.Better
+                    : CandidateOrder.Worse;
 
             // Every key compared equal. The old bool ended at a strict > here and returned
             // false, indistinguishable from a loss, so the incumbent silently kept the win on
@@ -3653,6 +3844,10 @@ namespace VoXR.Commands
             // whenever the runner-up happened to tie (issue #144).
             public string RunnerUpIntent;
             public float RunnerUpScore;
+
+            // Each heard word the winner matched through a live sound-alike pair, in token
+            // order. Empty for an exact match.
+            public VoxrDiagnosticSubstitution[] Substitutions;
         }
 
         internal ParseDiagnosticEntry[] LastParseDiagnostics;
@@ -3680,6 +3875,8 @@ namespace VoXR.Commands
 
             public string RunnerUpIntent;
             public float RunnerUpScore;
+
+            public VoxrDiagnosticSubstitution[] Substitutions;
         }
 
         internal BarredRoundEntry[] LastBarredRounds;
@@ -3692,6 +3889,43 @@ namespace VoXR.Commands
         //
         // forStartProbe is IsAdmissibleStart calling in from inside BuildCoverageTables, before
         // the coverage tables it would read exist. See the coverage block at the bottom.
+        //
+        // Four readings. Matching is one greedy pass, so a word taken through a pair at one
+        // element can cost the rest of the pattern a better reading, and only the whole match's
+        // score shows which reading is better. A pattern is matched first through the live pairs
+        // everywhere. When that reading took any pair, the pattern is also matched exactly, as the
+        // switched-off matcher matches it ("turn ?to {heading}" heard as "turn two seven zero":
+        // "two" taken for "to" leaves the heading short). When an optional literal took a pair,
+        // it is matched with optional literals exact and the pairs on required literals and in
+        // number runs: the optional-exact reading ("turn two seven to", a heading of two seven two
+        // with its last "two" heard as "to": through every pair "?to" takes the first "two" and
+        // the heading is short, and exactly the last "to" is not a digit). When a number run read
+        // a sound-alike, it is matched with number runs exact and the pairs on literals: the
+        // run-exact reading ("go to {a} ?please to {b}" heard as "go two one to four": through
+        // every pair run a takes "to", which guard (b) does not see past "?please", and exactly
+        // "to" misses "two"). With no pair taken where a reading declines them, that reading is
+        // the all-pairs one, so it is not matched. Required literals keep their pairs in every
+        // pair reading: a required literal that declines its pair misses, and its heard word can
+        // then join the number run after it ("close to {range}" heard as "close two to" would
+        // fire range "two two"). No reading takes pairs in one number run and declines them in
+        // another.
+        //
+        // The reading returned is the best one CompareCandidate admits, on a strictly higher
+        // score; an equal score goes to the reading with fewer substitutions, which puts the exact
+        // reading first, and equal substitutions to the first of exact, all pairs, optional-exact,
+        // run-exact. A reading not matched equals the all-pairs one, which comes before it, so the
+        // result is the best of all four readings whether or not the other two are matched. The
+        // admission test is needed because a matched optional slot adds to the score while the
+        // required elements it ran over count as missed: "set {?a} {?unit} too now" heard as "set
+        // too three seven" reads 0.5 through the pair with two of three required elements missed,
+        // which CompareCandidate refuses, against an admitted exact 0.4. A pattern then never
+        // ranks lower switched on than off, and a pattern that took no pair is matched once.
+        //
+        // The returned MatchResult and the buffers the callers copy from (slot values, slot word
+        // spans, and the substitution records the session debug log shows) all come from the
+        // reading returned, so its pass is the last one run: the exact pass runs last, and a
+        // reading that beats it is matched again. The start probe reads neither the buffers nor
+        // the score's size, and claims the start when any reading does (see IsAdmissibleStart).
         MatchResult TryMatchScored(
             string[] tokens,
             int startIdx,
@@ -3700,6 +3934,153 @@ namespace VoXR.Commands
             bool forStartProbe = false
         )
         {
+            var live = _soundAlikes;
+            var off = VoxrSoundAlikeTable.Off;
+            var all = MatchReading(
+                tokens,
+                startIdx,
+                pattern,
+                searchStart,
+                forStartProbe,
+                live,
+                live,
+                live,
+                out bool optionalTookPair,
+                out bool runTookPair
+            );
+            if (all.Substitutions == 0 || (forStartProbe && ClaimsStart(all)))
+                return all;
+
+            var optionalExact = default(MatchResult);
+            if (optionalTookPair)
+            {
+                optionalExact = MatchReading(
+                    tokens,
+                    startIdx,
+                    pattern,
+                    searchStart,
+                    forStartProbe,
+                    live,
+                    off,
+                    live,
+                    out _,
+                    out _
+                );
+                if (forStartProbe && ClaimsStart(optionalExact))
+                    return optionalExact;
+            }
+
+            var runExact = default(MatchResult);
+            if (runTookPair)
+            {
+                runExact = MatchReading(
+                    tokens,
+                    startIdx,
+                    pattern,
+                    searchStart,
+                    forStartProbe,
+                    live,
+                    live,
+                    off,
+                    out _,
+                    out _
+                );
+                if (forStartProbe && ClaimsStart(runExact))
+                    return runExact;
+            }
+
+            var exact = MatchReading(
+                tokens,
+                startIdx,
+                pattern,
+                searchStart,
+                forStartProbe,
+                off,
+                off,
+                off,
+                out _,
+                out _
+            );
+            if (forStartProbe)
+                return exact;
+
+            var best = exact;
+            bool pairReadingWins = false;
+            var bestOptional = off;
+            var bestRuns = off;
+            if (Displaces(all, best))
+            {
+                best = all;
+                pairReadingWins = true;
+                bestOptional = live;
+                bestRuns = live;
+            }
+            if (optionalTookPair && Displaces(optionalExact, best))
+            {
+                best = optionalExact;
+                pairReadingWins = true;
+                bestOptional = off;
+                bestRuns = live;
+            }
+            if (runTookPair && Displaces(runExact, best))
+            {
+                pairReadingWins = true;
+                bestOptional = live;
+                bestRuns = off;
+            }
+            if (!pairReadingWins)
+                return exact;
+
+            // The exact pass wrote over the buffers; matching the winner again puts its own back.
+            return MatchReading(
+                tokens,
+                startIdx,
+                pattern,
+                searchStart,
+                forStartProbe,
+                live,
+                bestOptional,
+                bestRuns,
+                out _,
+                out _
+            );
+        }
+
+        // Whether reading a displaces reading b: CompareCandidate admits a, and refuses b, scores
+        // it strictly lower, or scores it the same with more substitutions.
+        static bool Displaces(in MatchResult a, in MatchResult b) =>
+            IsAdmitted(a)
+            && (
+                !IsAdmitted(b)
+                || a.Score > b.Score
+                || (a.Score == b.Score && a.Substitutions < b.Substitutions)
+            );
+
+        // Whether CompareCandidate takes a match as a candidate at all: a positive score, and no
+        // more required elements missed than matched (DR-7). Its first two tests, before any key.
+        static bool IsAdmitted(in MatchResult match) =>
+            match.Score > 0f && match.MissedRequired <= match.MatchedRequired;
+
+        // One reading of a pattern at startIdx. requiredPairs and optionalPairs are the tables
+        // required and optional literals match through, and runPairs the one number runs read
+        // sound-alikes through: the parser's live pairs, or VoxrSoundAlikeTable.Off for none.
+        // optionalTookPair says whether an optional literal matched a heard word through a pair,
+        // and runTookPair whether a number run read a sound-alike as its digit.
+        MatchResult MatchReading(
+            string[] tokens,
+            int startIdx,
+            string[] pattern,
+            int searchStart,
+            bool forStartProbe,
+            VoxrSoundAlikeTable requiredPairs,
+            VoxrSoundAlikeTable optionalPairs,
+            VoxrSoundAlikeTable runPairs,
+            out bool optionalTookPair,
+            out bool runTookPair
+        )
+        {
+            optionalTookPair = false;
+            runTookPair = false;
             int tokenIdx = startIdx;
             float rawScore = 0f;
             // Dynamic denominator: required elements always count toward it, but optional
@@ -3737,6 +4118,9 @@ namespace VoXR.Commands
             // pattern win by absorbing noise (issue #41 review), so the comparison uses this
             // instead — EndIdx keeps its own meaning for searchStart and the eager gate.
             int consumedEndIdx = startIdx;
+            // Heard words matched through a live sound-alike pair. Scored like exact matches; only
+            // TryMatchScored's choice of reading and the last comparator key read it.
+            int substitutions = 0;
 
             for (int patIdx = 0; patIdx < pattern.Length; patIdx++)
             {
@@ -3755,11 +4139,15 @@ namespace VoXR.Commands
 
                     string matchedValue;
                     int consumed;
+                    int soundAlikes = 0;
                     if (_slots[slotIdx].Type == VoxrSlotType.NumberSequence)
                         matchedValue = TryMatchNumberSequence(tokens, tokenIdx,
                             _slots[slotIdx].MinWords,
                             _slots[slotIdx].MaxWords,
+                            runPairs,
                             out consumed,
+                            out soundAlikes,
+                            patIdx + 1 < pattern.Length ? pattern[patIdx + 1] : null,
                             valueNeeded: !forStartProbe
                         );
                     else
@@ -3771,6 +4159,16 @@ namespace VoXR.Commands
                         _matchSlotStartBuf[slotCount] = tokenIdx;
                         _matchSlotEndBuf[slotCount] = tokenIdx + consumed;
 #endif
+                        if (soundAlikes > 0)
+                        {
+                            runTookPair = true;
+                            for (int t = tokenIdx; t < tokenIdx + consumed; t++)
+                            {
+                                string digit = runPairs.DigitFor(tokens[t]);
+                                if (digit != null)
+                                    CountSubstitution(ref substitutions, tokens[t], digit, t);
+                            }
+                        }
                         _matchSlotBuf[slotCount++] = new VoxrSlotMatch(slotName, matchedValue);
                         tokenIdx += consumed;
                         consumedEndIdx = tokenIdx;
@@ -3814,24 +4212,40 @@ namespace VoXR.Commands
                 }
                 else if (IsOptionalLiteral(element))
                 {
-                    if (tokenIdx < tokens.Length &&
-                        string.Equals(tokens[tokenIdx], _optionalLiteralCache[element], StringComparison.Ordinal))
+                    if (tokenIdx < tokens.Length)
                     {
-                        rawScore += OptionalLiteralScore;
-                        denominator += OptionalLiteralScore;
-                        literalCount++;
-                        tokenIdx++;
-                        consumedEndIdx = tokenIdx;
-                        requiredAfterLastMatch = 0;
+                        // optionalPairs.Matches with its exact half inlined, as in the required
+                        // branch below. This compare runs for every literal of every candidate,
+                        // and with no live pair the exact compare decides alone.
+                        string literal = _optionalLiteralCache[element];
+                        string heard = tokens[tokenIdx];
+                        bool exact = string.Equals(heard, literal, StringComparison.Ordinal);
+                        if (exact || (optionalPairs.HasPairs && optionalPairs.Matches(literal, heard)))
+                        {
+                            if (!exact)
+                            {
+                                CountSubstitution(ref substitutions, heard, literal, tokenIdx);
+                                optionalTookPair = true;
+                            }
+                            rawScore += OptionalLiteralScore;
+                            denominator += OptionalLiteralScore;
+                            literalCount++;
+                            tokenIdx++;
+                            consumedEndIdx = tokenIdx;
+                            requiredAfterLastMatch = 0;
+                        }
                     }
                     // Unmatched optional literal: contributes nothing to score or denominator.
                 }
                 else
                 {
                     denominator += MatchScore;
-                    if (tokenIdx < tokens.Length &&
-                        string.Equals(tokens[tokenIdx], element, StringComparison.Ordinal))
+                    string heard = tokenIdx < tokens.Length ? tokens[tokenIdx] : null;
+                    bool exact = string.Equals(heard, element, StringComparison.Ordinal);
+                    if (exact || (heard != null && requiredPairs.HasPairs && requiredPairs.Matches(element, heard)))
                     {
+                        if (!exact)
+                            CountSubstitution(ref substitutions, heard, element, tokenIdx);
                         rawScore += MatchScore;
                         literalCount++;
                         matchedRequired++;
@@ -3898,7 +4312,8 @@ namespace VoXR.Commands
             {
                 Score = normalizedScore,
                 LiteralCount = literalCount,
-                SlotCount = slotCount,
+                SlotCount = (ushort)slotCount,
+                Substitutions = (ushort)substitutions,
                 MissedRequiredSlot = missedRequiredSlot,
                 HasUnmatchedRequiredTail = requiredAfterLastMatch > 0,
                 LeadingRequiredMissed = leadingRequiredMissed,
@@ -3908,6 +4323,16 @@ namespace VoXR.Commands
                 MatchedRequired = matchedRequired,
                 MissedRequired = missedRequired,
             };
+        }
+
+        // Counts one heard word matched through a live pair, and in the Editor records it for the
+        // session debug log at the slot the count names.
+        void CountSubstitution(ref int substitutions, string heard, string written, int position)
+        {
+#if UNITY_EDITOR
+            _matchSubstitutionBuf[substitutions] = new VoxrDiagnosticSubstitution(heard, written, position);
+#endif
+            substitutions++;
         }
 
         string TryMatchSlot(string[] tokens, int startIdx, int slotIdx, out int consumed)
@@ -3953,16 +4378,26 @@ namespace VoXR.Commands
             return null;
         }
 
-        // Consecutive digit words starting at startIdx (after the leading [unk] skip), capped
-        // at maxWords. Shared by TryMatchNumberSequence and CanStartPattern's slot probe so
-        // the two cannot drift on what counts as a number sequence — and so the probe, which
-        // only needs to know whether enough digits are there, never builds the joined string
-        // it would immediately throw away.
-        static int CountNumberSequenceWords(
+        // The number run starting at startIdx (after the leading [unk] skip), capped at maxWords:
+        // how many words it takes, and how many of those are sound-alikes standing in for a
+        // digit. Shared by TryMatchNumberSequence and CanStartPattern's slot probe so the two
+        // cannot drift on what counts as a number sequence — and so the probe, which only needs
+        // to know whether enough digits are there, never builds the joined string it would
+        // immediately throw away.
+        //
+        // nextElement is the pattern element after the slot, or null where there is no pattern
+        // (the start probe, a follow-up fill). Leaving it null only ever lengthens a run, which
+        // is the safe direction for the probe: it may claim a start, never refuse one. pairs is
+        // the table the run reads sound-alikes through: the parser's own, or the empty one for
+        // TryMatchScored's exact and number-runs-exact readings.
+        int CountNumberSequenceWords(
             string[] tokens,
             int startIdx,
             int maxWords,
-            out int matchStart
+            string nextElement,
+            VoxrSoundAlikeTable pairs,
+            out int matchStart,
+            out int soundAlikes
         )
         {
             int idx = startIdx;
@@ -3971,15 +4406,72 @@ namespace VoXR.Commands
                 idx++;
 
             matchStart = idx;
+            soundAlikes = 0;
             int count = 0;
-            while (count < maxWords && idx < tokens.Length
-                && VoxrNumberParser.DigitVocabulary.Contains(tokens[idx]))
+            bool previousIsDigit = false;
+            while (count < maxWords && idx < tokens.Length)
             {
+                bool isDigit = VoxrNumberParser.DigitVocabulary.Contains(tokens[idx]);
+                if (!isDigit)
+                {
+                    if (!IsDigitSoundAlike(tokens, idx, count, maxWords, previousIsDigit, nextElement, pairs))
+                        break;
+                    soundAlikes++;
+                }
+
+                previousIsDigit = isDigit;
                 count++;
                 idx++;
             }
 
             return count;
+        }
+
+        // Whether the heard non-digit at idx counts as the digit it is a live sound-alike of,
+        // under the three guards. (a) A true digit word sits next to it inside this run, before
+        // or after, so sound-alikes alone never make a number and a lone "to" is never one.
+        // (b) It is not the word the pattern's next element, a literal, asks for exactly, so
+        // "set {a} to {b}" keeps "to" for the literal. (c) It takes one of the run's maxWords
+        // places like any digit, so a digit after it supports it only if that digit fits too.
+        bool IsDigitSoundAlike(
+            string[] tokens,
+            int idx,
+            int count,
+            int maxWords,
+            bool previousIsDigit,
+            string nextElement,
+            VoxrSoundAlikeTable pairs
+        )
+        {
+            string heard = tokens[idx];
+            if (pairs.DigitFor(heard) == null)
+                return false;
+
+            bool besideDigit =
+                previousIsDigit
+                || (
+                    count + 1 < maxWords
+                    && idx + 1 < tokens.Length
+                    && VoxrNumberParser.DigitVocabulary.Contains(tokens[idx + 1])
+                );
+
+            return besideDigit
+                && !string.Equals(heard, LiteralText(nextElement), StringComparison.Ordinal);
+        }
+
+        // The word a pattern element asks for when it is a literal, required or optional, and
+        // null for a slot or no element at all.
+        string LiteralText(string element)
+        {
+            if (element == null || ParseSlotElement(element, out _) != SlotKind.None)
+                return null;
+
+            if (!IsOptionalLiteral(element))
+                return element;
+
+            return _optionalLiteralCache.TryGetValue(element, out string literal)
+                ? literal
+                : StripOptionalLiteral(element);
         }
 
         // Non-null stand-in for a matched number sequence whose joined value nobody will read.
@@ -3989,23 +4481,37 @@ namespace VoXR.Commands
         // greppable instead of looking like a legitimately empty slot.
         const string UnreadSlotValue = "<probe>";
 
+        // The value comes back as digit words: a sound-alike in the run is written as the digit
+        // it stood for, so the digit parser reads it. RawText keeps what was heard.
         string TryMatchNumberSequence(
             string[] tokens,
             int startIdx,
             int minWords,
             int maxWords,
+            VoxrSoundAlikeTable pairs,
             out int consumed,
+            out int soundAlikes,
+            string nextElement = null,
             bool valueNeeded = true
         )
         {
             consumed = 0;
-            int count = CountNumberSequenceWords(tokens, startIdx, maxWords, out int matchStart);
+            int count = CountNumberSequenceWords(
+                tokens,
+                startIdx,
+                maxWords,
+                nextElement,
+                pairs,
+                out int matchStart,
+                out soundAlikes
+            );
 
             if (count < minWords)
                 return null;
 
             consumed = matchStart + count - startIdx;
 
+            // A run of one is a true digit: guard (a) never lets a sound-alike stand alone.
             if (count == 1)
                 return tokens[matchStart];
 
@@ -4021,7 +4527,8 @@ namespace VoXR.Commands
             for (int i = 0; i < count; i++)
             {
                 if (i > 0) _numberSb.Append(' ');
-                _numberSb.Append(tokens[matchStart + i]);
+                string word = tokens[matchStart + i];
+                _numberSb.Append(soundAlikes > 0 ? pairs.DigitFor(word) ?? word : word);
             }
             return _numberSb.ToString();
         }
@@ -4036,7 +4543,7 @@ namespace VoXR.Commands
 
             if (_slots[slotIdx].Type == VoxrSlotType.NumberSequence)
                 return TryMatchNumberSequence(tokens, startIdx,
-                    _slots[slotIdx].MinWords, _slots[slotIdx].MaxWords, out consumed);
+                    _slots[slotIdx].MinWords, _slots[slotIdx].MaxWords, _soundAlikes, out consumed, out _);
 
             return TryMatchSlot(tokens, startIdx, slotIdx, out consumed);
         }
@@ -4388,13 +4895,18 @@ namespace VoXR.Commands
                     // suppresses the whole coverage term regardless.
                     var probe = TryMatchScored(tokens, idx, patterns[pi], idx, forStartProbe: true);
 
-                    if (probe.Score > 0f && probe.MissedRequired < probe.MatchedRequired)
+                    if (ClaimsStart(probe))
                         return true;
                 }
             }
 
             return false;
         }
+
+        // The start probe's claim: a positive score and strictly more required elements matched
+        // than missed (see IsAdmissibleStart for why one notch above DR-7).
+        static bool ClaimsStart(in MatchResult probe) =>
+            probe.Score > 0f && probe.MissedRequired < probe.MatchedRequired;
 
         // Could any registered active pattern begin a match at tokens[idx]? Deliberately
         // CONSERVATIVE: where the answer is uncertain it must be yes, and nothing is charged.
@@ -4418,11 +4930,21 @@ namespace VoXR.Commands
                 int slotIdx = _startSlots[s];
                 if (_slots[slotIdx].Type == VoxrSlotType.NumberSequence)
                 {
-                    // Capped at minWords, not maxWords: the question is only whether enough
-                    // digits are present to satisfy the slot, so there is no reason to walk
-                    // the rest of the run.
-                    int minWords = _slots[slotIdx].MinWords;
-                    if (CountNumberSequenceWords(tokens, idx, minWords, out _) >= minWords)
+                    // Capped at the slot's own maxWords, as the match is. A sound-alike first in
+                    // the run counts only when the digit after it fits under the cap (guard (c)),
+                    // so a probe capped at minWords would refuse a start the slot itself makes.
+                    // For true digits alone both caps give the same answer.
+                    if (
+                        CountNumberSequenceWords(
+                            tokens,
+                            idx,
+                            _slots[slotIdx].MaxWords,
+                            null,
+                            _soundAlikes,
+                            out _,
+                            out _
+                        ) >= _slots[slotIdx].MinWords
+                    )
                         return true;
                 }
                 else if (TryMatchSlot(tokens, idx, slotIdx, out _) != null)
@@ -4753,6 +5275,7 @@ namespace VoXR.Commands
             bool bestHasUnmatchedRequiredTail = false;
             bool bestLeadingRequiredMissed = false;
             int bestExemptedSlots = 0;
+            int bestSubstitutions = 0;
 
             // The first sibling rival found tying the current incumbent, or -1. Cleared
             // whenever a new incumbent is adopted: Tied means the whole key tuple compared
@@ -4792,7 +5315,8 @@ namespace VoXR.Commands
                             bestStartIdx,
                             bestConsumedEndIdx,
                             bestLiteralCount,
-                            bestExemptedSlots
+                            bestExemptedSlots,
+                            bestSubstitutions
                         );
 
                         if (order == CandidateOrder.Better)
@@ -4808,6 +5332,7 @@ namespace VoXR.Commands
                             bestHasUnmatchedRequiredTail = matchResult.HasUnmatchedRequiredTail;
                             bestLeadingRequiredMissed = matchResult.LeadingRequiredMissed;
                             bestExemptedSlots = matchResult.ExemptedSlots;
+                            bestSubstitutions = matchResult.Substitutions;
                             bestTiedSiblingCommandIdx = -1;
                             bestTiedSiblingPatternIdx = -1;
                         }
@@ -5221,9 +5746,9 @@ namespace VoXR.Commands
             return SlotValueIsWordPrefixOfSlot(pSlot, qSlot);
         }
 
-        // Length of the leading run where p and q are identical literals (no slots), so the
-        // two forms produce exactly the same words over that run.
-        static int SharedLiteralPrefixLen(string[] p, string[] q)
+        // Length of the leading run where p and q are literals one heard word could match on
+        // both sides (no slots), so the two forms can produce the same words over that run.
+        int SharedLiteralPrefixLen(string[] p, string[] q)
         {
             int n = Math.Min(p.Length, q.Length);
             int i = 0;
@@ -5231,17 +5756,16 @@ namespace VoXR.Commands
             {
                 if (ExtractSlotName(p[i]) != null || ExtractSlotName(q[i]) != null)
                     break;
-                if (!string.Equals(StripOptionalLiteral(p[i]), StripOptionalLiteral(q[i]),
-                        StringComparison.Ordinal))
+                if (!_soundAlikes.CouldBeHeardAlike(StripOptionalLiteral(p[i]), StripOptionalLiteral(q[i])))
                     break;
             }
             return i;
         }
 
-        // True if slotName can produce a surface form that begins with firstWord and is
-        // longer than one word, so it strictly extends a command ending in that literal.
-        // A number sequence is treated as able to start with any word (NUMBER is a wildcard),
-        // so any multi-word run extends.
+        // True if slotName can produce a surface form that begins with a word firstWord can be
+        // heard as and is longer than one word, so it strictly extends a command ending in that
+        // literal. A number sequence is treated as able to start with any word (NUMBER is a
+        // wildcard), so any multi-word run extends.
         bool SlotCanExtendWord(string slotName, string firstWord)
         {
             if (!_slotIndex.TryGetValue(slotName, out int slotIdx))
@@ -5252,8 +5776,7 @@ namespace VoXR.Commands
 
             foreach (var list in _slotLookups[slotIdx].Values)
                 foreach (var entry in list)
-                    if (entry.Words.Length > 1 &&
-                        string.Equals(entry.Words[0], firstWord, StringComparison.Ordinal))
+                    if (entry.Words.Length > 1 && _soundAlikes.Matches(firstWord, entry.Words[0]))
                         return true;
             return false;
         }
@@ -5324,7 +5847,8 @@ namespace VoXR.Commands
             return true;
         }
 
-        // Two literals match only when equal after stripping a leading optional '?'. Slot
+        // Two literals match only when one heard word could match both after stripping a leading
+        // optional '?': the same word, or sound-alikes through a live pair. Slot
         // positions are conservatively compatible — slot-vs-slot because two vocabularies may
         // overlap, slot-vs-literal because a misaligned slot may not be facing that word at
         // all. At a word-aligned position (valueAware) a slot facing a literal is compatible
@@ -5343,22 +5867,30 @@ namespace VoXR.Commands
             if (bSlot != null)
                 return !valueAware || SlotCanStartWithWord(bSlot, StripOptionalLiteral(a));
 
-            return string.Equals(StripOptionalLiteral(a), StripOptionalLiteral(b), StringComparison.Ordinal);
+            return _soundAlikes.CouldBeHeardAlike(StripOptionalLiteral(a), StripOptionalLiteral(b));
         }
 
-        // True if some surface form of the slot begins with word, so the slot could account
-        // for a command carrying that literal at the same position. A number sequence matches
-        // digit words only. Unknown slots stay safe.
+        // True if some surface form of the slot begins with a word the literal can be heard as,
+        // so the slot could account for a command carrying that literal at the same position.
+        // A number sequence starts on a digit word, or on a sound-alike standing for one.
+        // Unknown slots stay safe.
         bool SlotCanStartWithWord(string slotName, string word)
         {
             if (!_slotIndex.TryGetValue(slotName, out int slotIdx))
                 return true; // unknown slot (ctor validates) — stay safe.
 
             if (_slots[slotIdx].Type == VoxrSlotType.NumberSequence)
-                return VoxrNumberParser.DigitVocabulary.Contains(word);
+                return _soundAlikes.CouldBeHeardAsDigit(word);
 
             // _slotLookups is keyed by each surface form's first word.
-            return _slotLookups[slotIdx].ContainsKey(word);
+            if (_slotLookups[slotIdx].ContainsKey(word))
+                return true;
+            foreach (string heard in _soundAlikes.HeardFor(word))
+            {
+                if (_slotLookups[slotIdx].ContainsKey(heard))
+                    return true;
+            }
+            return false;
         }
 
         static string StripOptionalLiteral(string element)

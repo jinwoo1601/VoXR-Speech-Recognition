@@ -384,9 +384,13 @@ namespace VoXR.Tests.Editor
         /// the new version is what the test is FOR — the failure it exists to catch is a shape
         /// change that arrives without one.
         /// </para>
+        /// <para>
+        /// Retargeted to 5 by sound-alike-matching, which added <c>substitutions</c> to every
+        /// attempt.
+        /// </para>
         /// </summary>
         [Test]
-        public void SchemaVersion_IsFour()
+        public void SchemaVersion_IsFive()
         {
             var field = typeof(VoxrDebugSessionLog).GetField(
                 "SchemaVersion",
@@ -399,10 +403,10 @@ namespace VoXR.Tests.Editor
                     + "schemaVersion is no longer pinned by anything"
             );
             Assert.AreEqual(
-                4,
+                5,
                 (int)field.GetRawConstantValue(),
-                "the log's shape changed with issue #148 — every slot now carries resolved and "
-                    + "resolvedReason — so consumers need the bump"
+                "the log's shape changed with sound-alike-matching — every attempt now carries "
+                    + "substitutions — so consumers need the bump"
             );
         }
 

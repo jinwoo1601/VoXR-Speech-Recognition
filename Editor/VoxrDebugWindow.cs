@@ -302,6 +302,7 @@ namespace VoXR.Editor
             EditorGUILayout.Space(4);
 
             DrawActiveSets();
+            EditorGUILayout.LabelField(SoundAlikeLine(_commandRecogniser.SoundAlikes));
             EditorGUILayout.Space(4);
             DrawPendingCommand();
             EditorGUILayout.Space(4);
@@ -322,6 +323,14 @@ namespace VoXR.Editor
                 EditorGUILayout.LabelField($"Active Sets: {string.Join(", ", setNames)}");
             }
         }
+
+        // The live sound-alike pairs of the parser in use, as the construction-time report words
+        // them, so the two surfaces name the same set the same way.
+        internal static string SoundAlikeLine(VoxrSoundAlikeTable table) =>
+            table == null ? "Sound-alikes: (no grammar built yet)" : $"Sound-alikes: {table.Describe()}";
+
+        internal static string SubstitutionLine(VoxrDiagnosticSubstitution substitution) =>
+            $"  heard \"{substitution.Heard}\" as \"{substitution.Written}\" at word {substitution.Position}";
 
         void DrawPendingCommand()
         {
@@ -498,6 +507,13 @@ namespace VoXR.Editor
                         EditorGUILayout.LabelField(
                             $"  {slot.Name} = \"{slot.Value}\"  words[{slot.StartWord}..{slot.EndWord}]{confStr}");
                     }
+                }
+
+                if (attempt.Substitutions != null && attempt.Substitutions.Length > 0)
+                {
+                    EditorGUILayout.LabelField("Sound-alikes:", EditorStyles.miniLabel);
+                    foreach (var substitution in attempt.Substitutions)
+                        EditorGUILayout.LabelField(SubstitutionLine(substitution));
                 }
 
                 EditorGUILayout.Space(4);

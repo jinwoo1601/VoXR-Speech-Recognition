@@ -363,7 +363,8 @@ namespace VoXR.Testing
                         parseDiag[i].TiedRivalIsSibling,
                         barred: false,
                         runnerUpIntent: parseDiag[i].RunnerUpIntent,
-                        runnerUpScore: parseDiag[i].RunnerUpScore
+                        runnerUpScore: parseDiag[i].RunnerUpScore,
+                        substitutions: parseDiag[i].Substitutions
                     );
                 }
             }
