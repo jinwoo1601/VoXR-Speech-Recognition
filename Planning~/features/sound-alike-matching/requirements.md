@@ -1,8 +1,8 @@
 ---
 type: requirements
 work: sound-alike-matching
-status: draft
-locked: <set at G1: the date and the human's word, quoted>
+status: locked
+locked: 2026-12-09 "Lock it"
 sources:
   - Planning~/design-docs/sound-alike-matching/design.md (locked 2026-12-09, "Lock it")
   - Planning~/design-docs/sound-alike-matching/decisions/adr-0010-built-in-pairs-homophones-only.md
