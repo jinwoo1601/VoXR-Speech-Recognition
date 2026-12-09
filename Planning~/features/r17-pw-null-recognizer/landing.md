@@ -20,7 +20,7 @@ The fix is the one the human ruled in r17-pw-issues. For a moment two recognizer
 
 ## What it could break
 
-No caller can have relied on the old path, since a refused grammar crashed the next call. Peak memory rises by one recognizer during a successful swap. On device, the rebuilt `.so` is the first one built with the 6000.4.7f1 toolchain, though its compiler is the same build.
+No caller can have relied on the old path, since a refused grammar crashed the next call. Peak memory rises by one recognizer during a successful swap. On device, the rebuilt `.so` is the first one built with the 6000.4.7f1 toolchain, though its compiler is the same build. It lands without a headset run. The human waived the held Quest check for this landing ("Waive it. Land it."), so the Quest's capture path, pause and resume, and the swap's memory peak are unproven on device until that run.
 
 ## How it was proven
 
@@ -33,7 +33,7 @@ No caller can have relied on the old path, since a refused grammar crashed the n
 
 ## Look-list
 
-- On the Quest, with the TestGround built from this tree, check mic capture, doff and don, and the Meta-button menu. Also check logcat for a new vosk-bridge error.
+- Before the next release, on the Quest with the TestGround built from `main`, check mic capture, doff and don, and the Meta-button menu. Also check logcat for a new vosk-bridge error. This is the held check the human waived for this landing.
 
 ## Follow-ups
 
