@@ -206,21 +206,33 @@ namespace VoXR.Tests.Runtime
         }
 
         // The survey's 2026-10-16 "close two fire" (five heard as fire, to as two) is the one C1
-        // row no reading gets right. Through every pair the literal takes "two" and "fire" is a
-        // run of one sound-alike, which guard (a) never reads as a number. With pairs inside
-        // number runs only, the literal misses, "two" is a true digit and "fire" beside it reads
-        // as "five": that reading consumes every word and outscores the exact one, which leaves
-        // "fire" over, so `close to {range}` fires with range "two five", not the five the
-        // speaker said (KNOWN_LIMITATIONS, a sound-alike beside a number slot).
+        // row the guards keep out: once the literal takes "two", "fire" is a run of one
+        // sound-alike with no true digit beside it, which guard (a) never reads as a number.
         [Test]
-        public void A2_C1_CloseTwoFire_FiresTheNumberRunReading_TwoFive()
+        public void A2_C1_CloseTwoFire_DoesNotFire_GuardAKeepsALoneSoundAlikeOut()
         {
-            var cmd = LongBurnGrammar(true).Fired("close two fire", "close_to");
+            Assert.IsFalse(
+                LongBurnGrammar(true).Fired("close two fire", "close_to").HasValue,
+                "guard (a): \"fire\" alone after the literal is never a number"
+            );
+        }
 
-            Assert.IsTrue(cmd.HasValue);
-            Assert.AreEqual(1, cmd.Value.MatchedPatternIndex, "`close to {range}`");
-            Assert.AreEqual(2f / 3f, cmd.Value.Score, 1e-6f, "the literal missed, every word consumed");
-            Assert.AreEqual("two five", cmd.Value.GetSlot("range"));
+        // No reading lets a required literal decline its pair so that its heard word joins the
+        // number run after it. Read so, "close two to" would fire range "two two" at 0.67; the
+        // exact reading's range "two" at 0.5 is kept, as with the switch off.
+        [Test]
+        public void A2_CloseTwoTo_TheRequiredLiteralNeverGivesItsWordToTheRun()
+        {
+            var parser = new VoxrCommandParser(
+                new[] { VoxrSlotDefinition.NumberSequence("range", minWords: 1, maxWords: 2) },
+                new[] { Cmd("close_to", P("close", "to", "{range}")) }
+            );
+
+            var results = parser.Parse("close two to");
+
+            Assert.AreEqual(1, results.Length);
+            Assert.AreEqual("two", results[0].Command.GetSlot("range"), "not \"two two\"");
+            Assert.AreEqual(0.5f, results[0].Command.Score, 1e-6f, "below the gate: it does not fire");
         }
 
         // ---------- A3: the literal side replaces twins ----------
@@ -427,8 +439,8 @@ namespace VoXR.Tests.Runtime
 
         // The optional literal takes the first digit through its pair, which leaves the number run
         // a word short, and the exact reading cannot read the run's last word, a sound-alike, as
-        // a digit. Only the reading with pairs inside number runs and literals exact fills the
-        // slot: the last digit was heard as its sound-alike, as in issue #219.
+        // a digit. Only the reading with optional literals exact and pairs everywhere else fills
+        // the slot: the last digit was heard as its sound-alike, as in issue #219.
         static readonly object[] OptionalLiteralRunNeedsCases =
         {
             new object[] { P("turn", "?to", "{heading}"), "turn two seven to", "heading", "two seven two" },
@@ -855,16 +867,16 @@ namespace VoXR.Tests.Runtime
             );
 
         [Test]
-        public void A8_TheNumberRunReadingTiesTheAllPairsReading_TheOneWithFewerSubstitutionsWins()
+        public void A8_TheOptionalExactReadingTiesTheAllPairsReading_TheOneWithFewerSubstitutionsWins()
         {
             // Both readings score 1.0. Through every pair, "?to" takes "two" and the run reads
-            // "one to" as "one two": two substitutions. With pairs inside number runs only, the
-            // run reads "two one to" as "two one two": one. The exact reading misses "now".
+            // "one to" as "one two": two substitutions. With the optional literal exact, the run
+            // reads "two one to" as "two one two": one. The exact reading misses "now".
             var results = GoToDialParser().Parse("go two one to now");
 
             Assert.AreEqual(1, results.Length);
             Assert.AreEqual(1f, results[0].Command.Score);
-            Assert.AreEqual("two one two", results[0].Command.GetSlot("d"), "the number-run reading");
+            Assert.AreEqual("two one two", results[0].Command.GetSlot("d"), "the optional-exact reading");
         }
 
 #if UNITY_EDITOR
@@ -901,7 +913,7 @@ namespace VoXR.Tests.Runtime
         }
 
         [Test]
-        public void A16_TheDebugRecordCarriesTheNumberRunReading()
+        public void A16_TheDebugRecordCarriesTheOptionalExactReading()
         {
             var parser = GoToDialParser();
 
