@@ -462,6 +462,57 @@ namespace VoXR.Tests.Runtime
             Assert.AreEqual(value, cmd.Value.GetSlot(slot));
         }
 
+        // The required "to" takes "two" through its pair, and run a, past an optional element
+        // guard (b) does not look beyond, can read the later "to" as a digit. Each pattern beside
+        // its hand-written twin, with the literal written as the word heard.
+        static readonly object[] RequiredLiteralBeforeARunCases =
+        {
+            new object[] { P("go", "to", "{a}", "?please", "to", "{b}"), P("go", "two", "{a}", "?please", "to", "{b}") },
+            new object[] { P("go", "to", "{a}", "{?unit}", "to", "{b}"), P("go", "two", "{a}", "{?unit}", "to", "{b}") },
+        };
+
+        const string RequiredLiteralBeforeARunHeard = "go two one to four";
+
+        static string[] SlotTexts(VoxrCommand cmd) => Array.ConvertAll(cmd.Slots, slot => slot.ToString());
+
+        [TestCaseSource(nameof(RequiredLiteralBeforeARunCases))]
+        public void A3_LiteralSide_RequiredLiteral_KeepsItsPairWhereTheRunWouldTakeALaterLiteralsWord(
+            string[] pattern,
+            string[] twin
+        )
+        {
+            var cmd = new Grammar(GuardBSlots(), new[] { Cmd("go", pattern) })
+                .Fired(RequiredLiteralBeforeARunHeard, "go");
+            var throughTwin = new Grammar(GuardBSlots(), new[] { Cmd("go", twin) }, VoxrSoundAlikeOptions.Off)
+                .Fired(RequiredLiteralBeforeARunHeard, "go");
+
+            Assert.IsTrue(cmd.HasValue, $"\"{RequiredLiteralBeforeARunHeard}\" fires");
+            Assert.AreEqual(1f, cmd.Value.Score, "every element the pattern needs matched");
+            CollectionAssert.AreEqual(new[] { "a=one", "b=four" }, SlotTexts(cmd.Value));
+            Assert.IsTrue(throughTwin.HasValue, "the twin fires");
+            Assert.AreEqual(throughTwin.Value.Score, cmd.Value.Score, 0f, "as the twin scores");
+            CollectionAssert.AreEqual(SlotTexts(throughTwin.Value), SlotTexts(cmd.Value));
+        }
+
+        // The construction-time report names a twin the table covers. Keeping it or pruning it
+        // leaves what the parser reads unchanged.
+        [TestCaseSource(nameof(RequiredLiteralBeforeARunCases))]
+        public void A3_ATwinKeptBesideTheOriginal_ReadsAsTheOriginalAlone(string[] pattern, string[] twin)
+        {
+            var alone = new VoxrCommandParser(GuardBSlots(), new[] { Cmd("go", pattern) })
+                .Parse(RequiredLiteralBeforeARunHeard);
+            var withTwin = new VoxrCommandParser(GuardBSlots(), new[] { Cmd("go", pattern, twin) })
+                .Parse(RequiredLiteralBeforeARunHeard);
+
+            Assert.AreEqual(alone.Length, withTwin.Length, "as many commands");
+            for (int i = 0; i < alone.Length; i++)
+            {
+                Assert.AreEqual(alone[i].Command.Intent, withTwin[i].Command.Intent);
+                Assert.AreEqual(alone[i].Command.Score, withTwin[i].Command.Score, 0f);
+                CollectionAssert.AreEqual(SlotTexts(alone[i].Command), SlotTexts(withTwin[i].Command));
+            }
+        }
+
         // ---------- A4: guard (a) ----------
 
         static Grammar DialGrammar(int minWords = 1, int maxWords = 4) =>
@@ -879,6 +930,28 @@ namespace VoXR.Tests.Runtime
             Assert.AreEqual("two one two", results[0].Command.GetSlot("d"), "the optional-exact reading");
         }
 
+        [Test]
+        public void A8_TwoPairReadingsTieOnScoreAndSubstitutions_TheAllPairsReadingWins()
+        {
+            // Through every pair, "?two" takes "to" and {a} reads "zero". With the optional
+            // literal exact, {a} reads "to zero" as "two zero". Each scores 1.0 with one
+            // substitution, and the all-pairs reading is kept, as the twin `set ?to {a}` reads.
+            var slots = new[] { VoxrSlotDefinition.NumberSequence("a", minWords: 1, maxWords: 3) };
+            var weapons = Cmd("mode_weapons", P("switch", "to", "weapons"));
+            var results = new VoxrCommandParser(slots, new[] { Cmd("set", P("set", "?two", "{a}")), weapons })
+                .Parse("set to zero");
+            var throughTwin = new VoxrCommandParser(
+                slots,
+                new[] { Cmd("set", P("set", "?to", "{a}")), weapons },
+                soundAlikes: VoxrSoundAlikeOptions.Off
+            ).Parse("set to zero");
+
+            Assert.AreEqual(1, results.Length);
+            Assert.AreEqual(1f, results[0].Command.Score);
+            Assert.AreEqual("zero", results[0].Command.GetSlot("a"), "the all-pairs reading");
+            Assert.AreEqual(throughTwin[0].Command.GetSlot("a"), results[0].Command.GetSlot("a"));
+        }
+
 #if UNITY_EDITOR
         [Test]
         public void A16_TheDebugRecordCarriesTheReadingReturned()
@@ -924,6 +997,23 @@ namespace VoXR.Tests.Runtime
             Assert.AreEqual("to", substitutions[0].Heard);
             Assert.AreEqual("two", substitutions[0].Written);
             Assert.AreEqual(3, substitutions[0].Position);
+        }
+
+        [Test]
+        public void A16_TheDebugRecordCarriesTheRunExactReading()
+        {
+            var parser = new VoxrCommandParser(
+                GuardBSlots(),
+                new[] { Cmd("go", P("go", "to", "{a}", "?please", "to", "{b}")) }
+            );
+
+            parser.Parse(RequiredLiteralBeforeARunHeard);
+            var substitutions = parser.LastParseDiagnostics[0].Substitutions;
+
+            Assert.AreEqual(1, substitutions.Length, "the literal took a pair; the run took none");
+            Assert.AreEqual("two", substitutions[0].Heard);
+            Assert.AreEqual("to", substitutions[0].Written);
+            Assert.AreEqual(1, substitutions[0].Position);
         }
 #endif
 
