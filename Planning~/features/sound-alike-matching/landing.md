@@ -32,8 +32,8 @@ Left exact on purpose: guard (b)'s compare, enumerated values, true-digit tests,
 
 **What it could break.** With the switch on by default, commands that used to be silent can fire. A few cross-command shapes also change the outcome (`KNOWN_LIMITATIONS.md`). Inside one pattern, the switch never scores lower than off: 0 such candidates in a 120,000-utterance fuzz.
 
-**How it was proven** (on d2210c3, then 1e32405):
-- **Tests.** host_run gives EditMode 252/252/0/0 and PlayMode 912/912/0/0. In the full check, the samples compile gate and meta_check pass.
+**How it was proven** (full check and A13 on ec4fd3b):
+- **Tests.** The full check is green: host_run gives EditMode 252/252/0/0 and PlayMode 912/912/0/0, the tests-leftovers check is clean, and the samples compile gate and meta_check pass.
 - **A11.** The switch-off replay and the prefix verdicts are cmp-equal to main.
 - **A12.** No CORPUS row differs, so there are no rows to list: no row holds a pair word.
 - **A13.** No b flips, and false fires are 0 for both A and B.
