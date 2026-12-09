@@ -115,6 +115,7 @@ namespace VoXR.Commands
         VoxrSoundAlikeTable(bool isOn, VoxrSoundAlikePair[] livePairs)
         {
             IsOn = isOn;
+            HasPairs = livePairs.Length > 0;
             _livePairs = livePairs;
             _heardByWritten = new Dictionary<string, string[]>(StringComparer.Ordinal);
             _digitByHeard = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -145,6 +146,10 @@ namespace VoXR.Commands
         }
 
         internal bool IsOn { get; }
+
+        // Whether any pair is live. A field so the matcher's per-literal compare can test it before
+        // calling Matches, and a table with nothing live costs exact matching one branch.
+        internal readonly bool HasPairs;
 
         internal IReadOnlyList<VoxrSoundAlikePair> LivePairs => _livePairs;
 
@@ -206,24 +211,18 @@ namespace VoXR.Commands
 
         // Whether a written word matches a heard one: the same word, or a live pair from the
         // first to the second. The one word-equivalence the parser's structural checks share.
-        internal bool Matches(string written, string heard) => Matches(written, heard, out _);
-
-        internal bool Matches(string written, string heard, out bool substituted)
+        internal bool Matches(string written, string heard)
         {
-            substituted = false;
             if (string.Equals(written, heard, StringComparison.Ordinal))
                 return true;
 
-            if (_heardByWritten.Count == 0 || !_heardByWritten.TryGetValue(written, out var heards))
+            if (!HasPairs || !_heardByWritten.TryGetValue(written, out var heards))
                 return false;
 
             for (int i = 0; i < heards.Length; i++)
             {
                 if (string.Equals(heards[i], heard, StringComparison.Ordinal))
-                {
-                    substituted = true;
                     return true;
-                }
             }
 
             return false;

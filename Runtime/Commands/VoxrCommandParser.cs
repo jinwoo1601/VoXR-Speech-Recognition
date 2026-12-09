@@ -4027,29 +4027,37 @@ namespace VoXR.Commands
                 }
                 else if (IsOptionalLiteral(element))
                 {
-                    string literal = _optionalLiteralCache[element];
-                    if (tokenIdx < tokens.Length &&
-                        _soundAlikes.Matches(literal, tokens[tokenIdx], out bool substituted))
+                    if (tokenIdx < tokens.Length)
                     {
-                        if (substituted)
-                            CountSubstitution(ref substitutions, tokens[tokenIdx], literal, tokenIdx);
-                        rawScore += OptionalLiteralScore;
-                        denominator += OptionalLiteralScore;
-                        literalCount++;
-                        tokenIdx++;
-                        consumedEndIdx = tokenIdx;
-                        requiredAfterLastMatch = 0;
+                        // _soundAlikes.Matches with its exact half inlined, as in the required
+                        // branch below. This compare runs for every literal of every candidate,
+                        // and with no live pair the exact compare decides alone.
+                        string literal = _optionalLiteralCache[element];
+                        string heard = tokens[tokenIdx];
+                        bool exact = string.Equals(heard, literal, StringComparison.Ordinal);
+                        if (exact || (_soundAlikes.HasPairs && _soundAlikes.Matches(literal, heard)))
+                        {
+                            if (!exact)
+                                CountSubstitution(ref substitutions, heard, literal, tokenIdx);
+                            rawScore += OptionalLiteralScore;
+                            denominator += OptionalLiteralScore;
+                            literalCount++;
+                            tokenIdx++;
+                            consumedEndIdx = tokenIdx;
+                            requiredAfterLastMatch = 0;
+                        }
                     }
                     // Unmatched optional literal: contributes nothing to score or denominator.
                 }
                 else
                 {
                     denominator += MatchScore;
-                    if (tokenIdx < tokens.Length &&
-                        _soundAlikes.Matches(element, tokens[tokenIdx], out bool substituted))
+                    string heard = tokenIdx < tokens.Length ? tokens[tokenIdx] : null;
+                    bool exact = string.Equals(heard, element, StringComparison.Ordinal);
+                    if (exact || (heard != null && _soundAlikes.HasPairs && _soundAlikes.Matches(element, heard)))
                     {
-                        if (substituted)
-                            CountSubstitution(ref substitutions, tokens[tokenIdx], element, tokenIdx);
+                        if (!exact)
+                            CountSubstitution(ref substitutions, heard, element, tokenIdx);
                         rawScore += MatchScore;
                         literalCount++;
                         matchedRequired++;
