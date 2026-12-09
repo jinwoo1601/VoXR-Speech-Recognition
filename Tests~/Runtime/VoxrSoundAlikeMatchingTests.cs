@@ -5,6 +5,7 @@
 // Depends:  VoxrCommandParser, VoxrCommandRecogniser, VoxrSoundAlikePair, VoxrNumberParser
 // ============================================================================
 using System;
+using System.Collections.Generic;
 using System.Text.RegularExpressions;
 using NUnit.Framework;
 using UnityEngine;
@@ -321,6 +322,109 @@ namespace VoXR.Tests.Runtime
             Assert.IsTrue(cmd.HasValue);
             Assert.AreEqual("one", cmd.Value.GetSlot("a"));
             Assert.AreEqual("four", cmd.Value.GetSlot("b"));
+        }
+
+        // Guard (b) refuses any word the pattern can match exactly next after the slot. That is
+        // every element up to and including the first required one, since each optional before
+        // it may be left out. Each utterance below matches exactly with the switch off, so
+        // switched on it must fire the same command. The design promises it in Dynamics and
+        // failure modes: where an exact match existed, it still wins.
+        static VoxrCommand FiresAsSwitchedOff(
+            VoxrSlotDefinition[] slots,
+            VoxrCommandDefinition command,
+            string heard
+        )
+        {
+            CollectionAssert.Contains(
+                new VoxrCommandParser(slots, new[] { command }).SoundAlikes.LivePairs,
+                Pair("two", "to"),
+                "\"to\" may stand for a digit here, so only guard (b) keeps it out of the run"
+            );
+
+            var off = new Grammar(slots, new[] { command }, VoxrSoundAlikeOptions.Off).Fired(heard, command.Intent);
+            var on = new Grammar(slots, new[] { command }).Fired(heard, command.Intent);
+
+            Assert.IsTrue(off.HasValue, $"the exact matcher fires \"{heard}\"");
+            Assert.IsTrue(on.HasValue, $"switched on, \"{heard}\" still fires");
+            Assert.AreEqual(off.Value.Score, on.Value.Score, 0f);
+            CollectionAssert.AreEqual(
+                Array.ConvertAll(off.Value.Slots, slot => slot.ToString()),
+                Array.ConvertAll(on.Value.Slots, slot => slot.ToString())
+            );
+            return on.Value;
+        }
+
+        static VoxrSlotDefinition[] GuardBSlots() =>
+            new[]
+            {
+                VoxrSlotDefinition.NumberSequence("a", minWords: 1, maxWords: 3),
+                VoxrSlotDefinition.NumberSequence("b", minWords: 1, maxWords: 3),
+                new VoxrSlotDefinition("unit", new[] { "degrees", "clicks" }),
+            };
+
+        [Test]
+        public void A5_GuardB_PastAnOptionalLiteral_SetOneToFourKeepsToForTheLiteral()
+        {
+            var cmd = FiresAsSwitchedOff(
+                GuardBSlots(),
+                Cmd("set", P("set", "{a}", "?please", "to", "{b}")),
+                "set one to four"
+            );
+
+            Assert.AreEqual("one", cmd.GetSlot("a"));
+            Assert.AreEqual("four", cmd.GetSlot("b"));
+        }
+
+        // An optional enumerated slot, and an optional number slot, which asks for no word itself.
+        [TestCase("{?unit}", "{b}", "set one to four")]
+        [TestCase("{?b}", "{unit}", "set one to degrees")]
+        public void A5_GuardB_PastAnOptionalSlot_SetOneToKeepsToForTheLiteral(
+            string optionalSlot,
+            string lastSlot,
+            string heard
+        )
+        {
+            var cmd = FiresAsSwitchedOff(
+                GuardBSlots(),
+                Cmd("set", P("set", "{a}", optionalSlot, "to", lastSlot)),
+                heard
+            );
+
+            Assert.AreEqual("one", cmd.GetSlot("a"));
+        }
+
+        [Test]
+        public void A5_GuardB_AnEnumeratedValueStartingWithTo_GoOneToBaseKeepsToForTheSlot()
+        {
+            var slots = new[]
+            {
+                VoxrSlotDefinition.NumberSequence("n", minWords: 1, maxWords: 3),
+                new VoxrSlotDefinition("place", new[] { "to base", "home" }),
+            };
+
+            var cmd = FiresAsSwitchedOff(slots, Cmd("go", P("go", "{n}", "{place}")), "go one to base");
+
+            Assert.AreEqual("one", cmd.GetSlot("n"));
+            Assert.AreEqual("to base", cmd.GetSlot("place"));
+        }
+
+        [Test]
+        public void A5_GuardB_AnEnumeratedAliasStartingWithTo_GoOneToBaseKeepsToForTheSlot()
+        {
+            var slots = new[]
+            {
+                VoxrSlotDefinition.NumberSequence("n", minWords: 1, maxWords: 3),
+                new VoxrSlotDefinition(
+                    "place",
+                    new[] { "base", "home" },
+                    new Dictionary<string, string> { { "to base", "base" } }
+                ),
+            };
+
+            var cmd = FiresAsSwitchedOff(slots, Cmd("go", P("go", "{n}", "{place}")), "go one to base");
+
+            Assert.AreEqual("one", cmd.GetSlot("n"));
+            Assert.AreEqual("base", cmd.GetSlot("place"));
         }
 
         // ---------- A6: guard (c) ----------

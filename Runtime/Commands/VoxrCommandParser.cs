@@ -3962,7 +3962,8 @@ namespace VoXR.Commands
                             _slots[slotIdx].MaxWords,
                             out consumed,
                             out soundAlikes,
-                            patIdx + 1 < pattern.Length ? pattern[patIdx + 1] : null,
+                            pattern,
+                            patIdx + 1,
                             valueNeeded: !forStartProbe
                         );
                     else
@@ -4188,14 +4189,15 @@ namespace VoXR.Commands
         // to know whether enough digits are there, never builds the joined string it would
         // immediately throw away.
         //
-        // nextElement is the pattern element after the slot, or null where there is no pattern
-        // (the start probe, a follow-up fill). Leaving it null only ever lengthens a run, which
-        // is the safe direction for the probe: it may claim a start, never refuse one.
+        // pattern[nextIdx] is where the pattern goes on after the slot; pattern is null where there
+        // is no pattern (the start probe, a follow-up fill). Leaving it null only ever lengthens a
+        // run, which is the safe direction for the probe: it may claim a start, never refuse one.
         int CountNumberSequenceWords(
             string[] tokens,
             int startIdx,
             int maxWords,
-            string nextElement,
+            string[] pattern,
+            int nextIdx,
             out int matchStart,
             out int soundAlikes
         )
@@ -4214,7 +4216,7 @@ namespace VoXR.Commands
                 bool isDigit = VoxrNumberParser.DigitVocabulary.Contains(tokens[idx]);
                 if (!isDigit)
                 {
-                    if (!IsDigitSoundAlike(tokens, idx, count, maxWords, previousIsDigit, nextElement))
+                    if (!IsDigitSoundAlike(tokens, idx, count, maxWords, previousIsDigit, pattern, nextIdx))
                         break;
                     soundAlikes++;
                 }
@@ -4230,7 +4232,7 @@ namespace VoXR.Commands
         // Whether the heard non-digit at idx counts as the digit it is a live sound-alike of,
         // under the three guards. (a) A true digit word sits next to it inside this run, before
         // or after, so sound-alikes alone never make a number and a lone "to" is never one.
-        // (b) It is not the word the pattern's next element, a literal, asks for exactly, so
+        // (b) It is not a word the pattern can match exactly next after the slot, so
         // "set {a} to {b}" keeps "to" for the literal. (c) It takes one of the run's maxWords
         // places like any digit, so a digit after it supports it only if that digit fits too.
         bool IsDigitSoundAlike(
@@ -4239,7 +4241,8 @@ namespace VoXR.Commands
             int count,
             int maxWords,
             bool previousIsDigit,
-            string nextElement
+            string[] pattern,
+            int nextIdx
         )
         {
             string heard = tokens[idx];
@@ -4254,23 +4257,47 @@ namespace VoXR.Commands
                     && VoxrNumberParser.DigitVocabulary.Contains(tokens[idx + 1])
                 );
 
-            return besideDigit
-                && !string.Equals(heard, LiteralText(nextElement), StringComparison.Ordinal);
+            return besideDigit && !CanMatchNextExactly(pattern, nextIdx, heard);
         }
 
-        // The word a pattern element asks for when it is a literal, required or optional, and
-        // null for a slot or no element at all.
-        string LiteralText(string element)
+        // Guard (b) asks whether the pattern, resuming at nextIdx, can match the heard word exactly.
+        // Any element up to and including the first required one can be next, since each optional
+        // before it may be left out. A literal asks for its word, an enumerated slot for the first
+        // word of each value and alias, and a number slot for no word in particular. A run that
+        // took such a word would cost the exact match the switched-off matcher makes.
+        bool CanMatchNextExactly(string[] pattern, int nextIdx, string heard)
         {
-            if (element == null || ParseSlotElement(element, out _) != SlotKind.None)
-                return null;
+            if (pattern == null)
+                return false;
 
-            if (!IsOptionalLiteral(element))
-                return element;
+            for (int i = nextIdx; i < pattern.Length; i++)
+            {
+                string element = pattern[i];
+                bool optional;
+                if (_slotNameCache.TryGetValue(element, out string slotName))
+                {
+                    // Slot references were validated at construction, so this cannot miss.
+                    int slotIdx = _slotIndex[slotName];
+                    if (
+                        _slots[slotIdx].Type == VoxrSlotType.Enumerated
+                        && _slotLookups[slotIdx].ContainsKey(heard)
+                    )
+                        return true;
+                    optional = _optionalSlotElements.Contains(element);
+                }
+                else
+                {
+                    optional = IsOptionalLiteral(element);
+                    string literal = optional ? _optionalLiteralCache[element] : element;
+                    if (string.Equals(heard, literal, StringComparison.Ordinal))
+                        return true;
+                }
 
-            return _optionalLiteralCache.TryGetValue(element, out string literal)
-                ? literal
-                : StripOptionalLiteral(element);
+                if (!optional)
+                    return false;
+            }
+
+            return false;
         }
 
         // Non-null stand-in for a matched number sequence whose joined value nobody will read.
@@ -4289,7 +4316,8 @@ namespace VoXR.Commands
             int maxWords,
             out int consumed,
             out int soundAlikes,
-            string nextElement = null,
+            string[] pattern = null,
+            int nextIdx = 0,
             bool valueNeeded = true
         )
         {
@@ -4298,7 +4326,8 @@ namespace VoXR.Commands
                 tokens,
                 startIdx,
                 maxWords,
-                nextElement,
+                pattern,
+                nextIdx,
                 out int matchStart,
                 out soundAlikes
             );
@@ -4732,6 +4761,7 @@ namespace VoXR.Commands
                             idx,
                             _slots[slotIdx].MaxWords,
                             null,
+                            0,
                             out _,
                             out _
                         ) >= _slots[slotIdx].MinWords
