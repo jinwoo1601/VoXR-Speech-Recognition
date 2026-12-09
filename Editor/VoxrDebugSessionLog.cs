@@ -23,7 +23,7 @@ namespace VoXR.Editor
     [InitializeOnLoad]
     internal static class VoxrDebugSessionLog
     {
-        const int SchemaVersion = 4;
+        const int SchemaVersion = 5;
         const int MaxRetainedSessions = 10;
         const string LogDirName = "VoxrDebugLogs";
 
