@@ -2,7 +2,7 @@
 slug: issue-219
 kind: candidate
 route: untriaged
-status: open
+status: taken sound-alike-matching
 checked: 2026-12-09
 raised: 2026-12-08; The Long Burn voxr-main-trial (TLB), GitHub issue #219
 title: Inside a spoken number, "two" is decoded as "to" and the number slot fails to match
