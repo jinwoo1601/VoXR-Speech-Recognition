@@ -9,7 +9,11 @@ using System.Text.RegularExpressions;
 using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.TestTools;
+using UnityEngine.TestTools.Constraints;
 using VoXR.Commands;
+// Both NUnit and UnityEngine.TestTools.Constraints export Is; only the latter adds
+// AllocatingGCMemory, so it is the one aliased, as VoxrCommandParserTests does.
+using Is = UnityEngine.TestTools.Constraints.Is;
 
 namespace VoXR.Tests.Runtime
 {
@@ -797,6 +801,36 @@ namespace VoXR.Tests.Runtime
             Assert.AreEqual(EagerCommitVerdict.HoldExtendable, Verdict(on, "go to"));
 
             Assert.AreEqual(EagerCommitVerdict.Commit, Verdict(Build(slots, commands, on: false), "go two"));
+        }
+
+        [Test]
+        public void A19_ThePollPathStaysAllocationFreeThroughALiteralSubstitution()
+        {
+            // Literal-only, as the other poll-path allocation tests are: a matched slot
+            // allocates its own value. "count two" is what puts "two" in the grammar.
+            var parser = Build(
+                Array.Empty<VoxrSlotDefinition>(),
+                new[]
+                {
+                    Cmd("mode_weapons", P("switch", "to", "weapons")),
+                    Cmd("count_two", P("count", "two")),
+                }
+            );
+            var tokens = Tok("switch two weapons");
+
+            Assert.AreEqual(
+                EagerCommitVerdict.Commit,
+                parser.TryEagerCommit(tokens, null, 0.6f, 0.4f),
+                "the substitution is reached, and this call is the warm-up"
+            );
+            Assert.That(
+                () =>
+                {
+                    for (int i = 0; i < 100; i++)
+                        parser.TryEagerCommit(tokens, null, 0.6f, 0.4f);
+                },
+                Is.Not.AllocatingGCMemory()
+            );
         }
 
         [Test]
