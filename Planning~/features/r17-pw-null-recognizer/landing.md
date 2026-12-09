@@ -11,6 +11,7 @@ Item `r17-partial-words-follow-up-1`. `vosk_bridge_set_grammar` and `EditorMicBa
 - `Runtime/Plugins/Android/arm64-v8a/libvosk-bridge.so`. Rebuilt. Its exports are unchanged.
 - `NativeBridge~/harness/main.cpp`. After the real grammar, the harness sets `[1,2]`, expects `MODEL_LOAD_FAILED`, resets, and decodes every case under the kept grammar.
 - `Tests~/Runtime/VoxrGrammarRefusedTests.cs`. A new PlayMode test of the Editor backend.
+- `Planning~/host-run/full_check.py`, `Planning~/verification-recipe.md`. The Android toolchain paths now name Unity 6000.4.7f1, on the human's ruling.
 - `CHANGELOG.md`, `Documentation~/native-bridge.md`, `Documentation~/api/speech-recogniser.md`. Each says a refused grammar keeps the old one.
 
 ## Scope and trade-offs
@@ -27,7 +28,7 @@ No caller can have relied on the old path, since a refused grammar crashed the n
 - Red first. On the unfixed bridge the harness logged the failed set_grammar, then segfaulted (exit 139). The red check is committed before the fix (a82b3b1).
 - Green. On the fix the harness passed 52/52 (exit 0). The PlayMode test passed. The full check's Unity half passed with EditMode 242/242 and PlayMode 810/810, and samples and the meta check passed too.
 - The Editor test's red was not run in Unity, because it would kill the Editor and leave the host for the human. `vosk_recognizer_reset(NULL)` on the Editor's `libvosk.dll` is an access violation.
-- Native gates. The full check's two native gates could not run, because the Unity 6000.3.7f1 install they name is gone. Their commands were run by hand with Unity 6000.4.7f1's cmake 3.22.1 and NDK r27c. That NDK's clang is the exact build (18.0.3, 12470979) that compiled the committed `.so`. See `blocked.md`.
+- Native gates. The Unity 6000.3.7f1 install that the full check named is gone. On the human's ruling this branch re-points `full_check.py` and the recipe to 6000.4.7f1, which ships the same cmake 3.22.1 and ninja 1.10.2. Its NDK r27c's clang is the exact build (18.0.3, 12470979) that compiled the committed `.so`. The full check then ran whole, with both native gates. Its result is in the trail.
 - Review. An independent opus reviewer, briefed from the item and the diff, returned APPROVE with no blocking findings. Its note that the #150 changelog entry still said both backends free first was fixed. Its other notes are old behaviour this diff leaves alone. The audio-error window races with a stopped recognition thread, and `GrammarManager` marks a refused grammar applied. A refused grammar may also leak a model reference inside libvosk, which the reviewer did not verify.
 
 ## Look-list
@@ -36,4 +37,4 @@ No caller can have relied on the old path, since a refused grammar crashed the n
 
 ## Follow-ups
 
-- `Planning~/host-run/full_check.py` and `Planning~/verification-recipe.md` name the Unity 6000.3.7f1 Android SDK's cmake, ninja and NDK, which are no longer installed, so the full check's native arm64 and native desktop gates fail on every native change.
+- `NativeBridge~/harness/README.md` (toolchain item 1 and the Build and Run command) and `Documentation~/native-bridge.md:62` still name the removed Unity 6000.3.7f1 install, so the harness README's build command fails as written.
