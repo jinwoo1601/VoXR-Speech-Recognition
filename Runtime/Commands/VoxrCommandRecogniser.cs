@@ -125,6 +125,33 @@ namespace VoXR.Commands
         [SerializeField]
         bool disambiguateSiblingTies = false;
 
+        [Header("Sound-Alike Matching")]
+        [Tooltip(
+            "Accept a heard word as the written word it sounds like: a pattern word heard as "
+                + "its sound-alike (\"to\" heard as \"two\") still matches, and inside a number "
+                + "slot a sound-alike next to a digit counts as its digit (\"one to four four\" "
+                + "reads \"one two four four\"). A pair applies only while both its words are in "
+                + "the active grammar. An exact match still beats a sound-alike one. Off gives "
+                + "exact matching. Takes effect on the next parser build."
+        )]
+        [SerializeField]
+        bool soundAlikeMatching = true;
+
+        [Tooltip(
+            "Pairs added to the built-in true homophones (two/to/too, four/for/fore, one/won, "
+                + "eight/ate). Each entry is one direction: the written word, and the word the "
+                + "decoder may return in its place. Lowercase single words."
+        )]
+        [SerializeField]
+        VoxrSoundAlikePair[] soundAlikePairsAdded;
+
+        [Tooltip(
+            "Built-in pairs switched off, each in one direction only: the written word, and the "
+                + "heard word that should no longer match it."
+        )]
+        [SerializeField]
+        VoxrSoundAlikePair[] builtInSoundAlikePairsSwitchedOff;
+
         public event Action<VoxrCommand> OnCommandRecognised;
         public event Action<VoxrCommand[]> OnCommandsRecognised;
         public event Action<string> OnUnrecognisedSpeech;
@@ -215,6 +242,11 @@ namespace VoXR.Commands
 
         public string[] ActiveSetNames => _setManager.ActiveSetNames;
 
+        // The sound-alike pairs live in the parser in use, or null before one is built. What the
+        // Command Debug window shows, so it reports what matches now rather than what the fields
+        // will build next.
+        internal VoxrSoundAlikeTable SoundAlikes => _parser?.SoundAlikes;
+
         public bool HasPendingCommand => _pending.HasPending;
 
         public VoxrCommand? PendingCommand => _pending.PendingCommand;
@@ -280,7 +312,8 @@ namespace VoXR.Commands
                 cancelVocabulary,
                 disambiguateSiblingTies,
                 minScore,
-                registeredSlots: _slotManager
+                registeredSlots: _slotManager,
+                soundAlikes: SoundAlikeOptions()
             );
             _grammar.Rebuild(_slots, commands, GetFollowUpGrammarWords());
 
@@ -469,9 +502,41 @@ namespace VoXR.Commands
                 cancelVocabulary,
                 disambiguateSiblingTies,
                 minScore,
-                registeredSlots: _slotManager
+                registeredSlots: _slotManager,
+                soundAlikes: SoundAlikeOptions()
             );
         }
+
+        /// <summary>
+        /// Sets sound-alike matching from code, as the Inspector's Sound-Alike Matching fields
+        /// do: the switch, the pairs added to the built-in ones, and the built-in pairs switched
+        /// off. Each pair is one direction, a written word and the word the decoder may return
+        /// in its place.
+        /// </summary>
+        /// <remarks>
+        /// Takes effect on the next parser build: <c>Configure</c>, <see cref="SetActiveSets"/>,
+        /// <see cref="RebuildParser"/> or <see cref="NotifySlotChanged"/>. The arrays are copied.
+        /// A malformed entry is reported as a warning at that build and ignored: an empty word, a
+        /// word holding a space, an uppercase word, both words the same, or a switched-off pair
+        /// that is not built in.
+        /// </remarks>
+        public void SetSoundAlikeMatching(
+            bool enabled,
+            VoxrSoundAlikePair[] pairsAdded = null,
+            VoxrSoundAlikePair[] builtInPairsSwitchedOff = null
+        )
+        {
+            soundAlikeMatching = enabled;
+            soundAlikePairsAdded = (VoxrSoundAlikePair[])pairsAdded?.Clone();
+            builtInSoundAlikePairsSwitchedOff = (VoxrSoundAlikePair[])builtInPairsSwitchedOff?.Clone();
+        }
+
+        VoxrSoundAlikeOptions SoundAlikeOptions() =>
+            new VoxrSoundAlikeOptions(
+                soundAlikeMatching,
+                soundAlikePairsAdded,
+                builtInSoundAlikePairsSwitchedOff
+            );
 
         public void RebuildGrammar()
         {
@@ -1940,6 +2005,7 @@ namespace VoXR.Commands
             // name, and reporting one would be a claim about a selection that never ran.
             string runnerUpIntent = null;
             float runnerUpScore = -1f;
+            VoxrDiagnosticSubstitution[] substitutions = null;
             VoxrDiagnosticSlotMatch[] diagSlots = Array.Empty<VoxrDiagnosticSlotMatch>();
 
             // How many of cmd.Slots the parser actually matched. Derived from the command itself
@@ -1958,6 +2024,7 @@ namespace VoXR.Commands
                 tiedRivalIsSibling = parseDiag[index].TiedRivalIsSibling;
                 runnerUpIntent = parseDiag[index].RunnerUpIntent;
                 runnerUpScore = parseDiag[index].RunnerUpScore;
+                substitutions = parseDiag[index].Substitutions;
 
                 if (matchedCount > 0 && parseDiag[index].SlotStartWords != null)
                 {
@@ -2002,7 +2069,8 @@ namespace VoXR.Commands
                 tiedRivalIsSibling,
                 barred: false,
                 runnerUpIntent: runnerUpIntent,
-                runnerUpScore: runnerUpScore
+                runnerUpScore: runnerUpScore,
+                substitutions: substitutions
             );
         }
 
@@ -2066,7 +2134,8 @@ namespace VoXR.Commands
                 tiedRivalIsSibling: false,
                 barred: true,
                 runnerUpIntent: barred.RunnerUpIntent,
-                runnerUpScore: barred.RunnerUpScore
+                runnerUpScore: barred.RunnerUpScore,
+                substitutions: barred.Substitutions
             );
         }
 #endif
