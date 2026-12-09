@@ -10,6 +10,9 @@
 //   (default)   read one utterance per line from stdin, emit one TSV row per utterance:
 //                   <utterance> \t <resultCount> \t <intent>:<score>:<slots> | ...
 //
+// With any mode that builds its parser here, `--sound-alike off` builds it with sound-alike
+// matching switched off; a stage whose parser has no such switch refuses it and exits 2.
+//
 // The grammar below is a transcription of Tests~/Runtime/DemoGrammar.cs, in set order
 // (weapons, navigation, common) with every set active — which is what
 // VoxrCommandRecogniser.Configure(slots, sets) + SetActiveSets(all) hands the parser.
@@ -149,6 +152,56 @@ namespace AbRig
             return result;
         }
 
+        // The parser every mode below replays through. `--sound-alike off` builds it with
+        // sound-alike matching switched off (sound-alike-matching A11); `on`, or no argument, is
+        // the parser's own default. The switch is reached by reflection because this file also
+        // compiles against revisions whose parser predates it, and there the argument is refused
+        // rather than ignored, so an A/B can never compare two "off" arms that were not both off.
+        static VoxrCommandParser Parser(string[] args)
+        {
+            int at = Array.IndexOf(args, "--sound-alike");
+            string mode = at < 0 ? "on" : at + 1 < args.Length ? args[at + 1] : "";
+            if (mode == "on")
+                return new VoxrCommandParser(
+                    Slots(),
+                    Commands(),
+                    VoxrCommandParser.DefaultCoverageWeight,
+                    FollowUpWords()
+                );
+            if (mode != "off")
+            {
+                Console.Error.WriteLine("--sound-alike takes on or off");
+                return null;
+            }
+
+            var ctor = typeof(VoxrCommandParser).GetConstructors()[0];
+            var parameters = ctor.GetParameters();
+            var argv = new object[parameters.Length];
+            argv[0] = Slots();
+            argv[1] = Commands();
+            argv[2] = VoxrCommandParser.DefaultCoverageWeight;
+            argv[3] = FollowUpWords();
+            for (int i = 4; i < argv.Length; i++)
+                argv[i] = Type.Missing;
+
+            int switchAt = Array.FindIndex(parameters, p => p.Name == "soundAlikes");
+            if (switchAt < 0)
+            {
+                Console.Error.WriteLine("--sound-alike off: this stage's parser has no sound-alike switch");
+                return null;
+            }
+            argv[switchAt] = parameters[switchAt]
+                .ParameterType.GetField(
+                    "Off",
+                    System.Reflection.BindingFlags.Static
+                        | System.Reflection.BindingFlags.Public
+                        | System.Reflection.BindingFlags.NonPublic
+                )
+                .GetValue(null);
+
+            return (VoxrCommandParser)ctor.Invoke(argv);
+        }
+
         static readonly string[] BenchVerbs = { "metrics-check", "truth-check", "run", "matched-check", "condition", "condition-check", "voice", "voice-check", "ab", "partial-check" };
 
         internal static Func<
@@ -174,12 +227,9 @@ namespace AbRig
             // --grammar prints, which its guard compares with the pin before anything is scored.
             if (Array.IndexOf(args, "--joined") >= 0)
             {
-                var joinedParser = new VoxrCommandParser(
-                    Slots(),
-                    Commands(),
-                    VoxrCommandParser.DefaultCoverageWeight,
-                    FollowUpWords()
-                );
+                var joinedParser = Parser(args);
+                if (joinedParser == null)
+                    return 2;
                 return Joined.Run(
                     args,
                     joinedParser,
@@ -246,7 +296,9 @@ namespace AbRig
             // above, to Bench's hook.
             if (Array.IndexOf(args, "--bench") >= 0)
             {
-                var benchParser = new VoxrCommandParser(Slots(), Commands(), VoxrCommandParser.DefaultCoverageWeight, FollowUpWords());
+                var benchParser = Parser(args);
+                if (benchParser == null)
+                    return 2;
                 var lines = new List<string>();
                 string benchLine;
                 while ((benchLine = Console.In.ReadLine()) != null)
@@ -299,7 +351,9 @@ namespace AbRig
             // exact buffer whose verdict moved.
             if (Array.IndexOf(args, "--prefix-verdicts") >= 0)
             {
-                var pre = new VoxrCommandParser(Slots(), Commands(), VoxrCommandParser.DefaultCoverageWeight, FollowUpWords());
+                var pre = Parser(args);
+                if (pre == null)
+                    return 2;
                 var psb = new StringBuilder();
                 string pline;
                 while ((pline = Console.In.ReadLine()) != null)
@@ -322,7 +376,9 @@ namespace AbRig
 
             if (Array.IndexOf(args, "--verdicts") >= 0)
             {
-                var eager = new VoxrCommandParser(Slots(), Commands(), VoxrCommandParser.DefaultCoverageWeight, FollowUpWords());
+                var eager = Parser(args);
+                if (eager == null)
+                    return 2;
                 var vsb = new StringBuilder();
                 string buffer;
                 while ((buffer = Console.In.ReadLine()) != null)
@@ -351,7 +407,9 @@ namespace AbRig
                 return 0;
             }
 
-            var parser = new VoxrCommandParser(Slots(), Commands(), VoxrCommandParser.DefaultCoverageWeight, FollowUpWords());
+            var parser = Parser(args);
+            if (parser == null)
+                return 2;
             var sb = new StringBuilder();
             string line;
             while ((line = Console.In.ReadLine()) != null)

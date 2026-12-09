@@ -56,7 +56,7 @@ A parsed command with intent and extracted slots.
 
 | Method | Description |
 |--------|-------------|
-| `GetSlot(string name)` | Returns the value of a named slot, or empty string if not matched. In a `DEBUG` build, logs a warning if the slot name was not registered -- but only when the command carries a registered-slot-name list, so a command rebuilt by follow-up slot fill never warns. For a `NumberSequence` slot the value is the number words as spoken — `"two seven zero"`, not `"270"` (see below); for an `Enumerated` slot it is the canonical value, with any spoken alias already resolved. |
+| `GetSlot(string name)` | Returns the value of a named slot, or empty string if not matched. In a `DEBUG` build, logs a warning if the slot name was not registered -- but only when the command carries a registered-slot-name list, so a command rebuilt by follow-up slot fill never warns. For a `NumberSequence` slot the value is the number words as spoken, with sound-alikes normalised to their digits — `"two seven zero"`, not `"270"`, and `"one two four four"` when heard as `one to four four` (see below); for an `Enumerated` slot it is the canonical value, with any spoken alias already resolved. |
 | `HasSlot(string name)` | Returns true if the named slot was matched in this command. |
 | `GetSlotResolutionReason(string name)` | The reason a slot resolver gave for filling the named slot, or `null` when the slot was not resolver-filled — because the speaker said it, because it is not a slot of this command, or because no resolver is registered. **Non-null is the discriminator**, not the string's content: `""` means the slot *was* resolver-filled and the resolver stated no reason. |
 | `ToString()` | `"{Intent} ({Slots.Length} slots, score={Score:F2})"`, e.g. `orient_heading (1 slots, score=0.92)`. |
@@ -72,7 +72,7 @@ A single slot extraction result.
 | Field | Type | Description |
 |-------|------|-------------|
 | `Name` | `string` | Slot name (e.g. `"weapon"`) |
-| `Value` | `string` | Matched value. For an `Enumerated` slot this is the canonical value (e.g. `"missiles"`), with any spoken alias already resolved (`"jackals"` → `"jackal"`). For a `NumberSequence` slot it is the number words as spoken (`"two seven zero"`), not a numeric string — convert with [`VoxrNumberParser`](number-parser.md). |
+| `Value` | `string` | Matched value. For an `Enumerated` slot this is the canonical value (e.g. `"missiles"`), with any spoken alias already resolved (`"jackals"` → `"jackal"`). For a `NumberSequence` slot it is the number words as spoken, with sound-alikes normalised to their digits (`"two seven zero"`; heard as `one to four four`, `"one two four four"`), not a numeric string — convert with [`VoxrNumberParser`](number-parser.md). See [Sound-alike matching](../command-recognition.md#sound-alike-matching). |
 
 **Constructor** -- `public VoxrSlotMatch(string name, string value)`
 
@@ -221,10 +221,27 @@ The arrays are allocated once when the pending is entered and are safe to retain
 
 Answering is ordinary follow-up speech. The value is matched as a *whole* utterance, so "set alpha mode on" is a re-utterance that preempts the question rather than an answer to it. Cancel vocabulary keeps its precedence, so a discriminating value that is also a cancel word cancels instead of choosing — the grammar author is warned about that collision at construction.
 
+## VoxrSoundAlikePair
+
+`[Serializable] public struct VoxrSoundAlikePair : IEquatable<VoxrSoundAlikePair>` -- Namespace: `VoXR.Commands`
+
+One directed [sound-alike](../command-recognition.md#sound-alike-matching) pair: a written word that the decoder may return as the heard word. `("four", "full")` lets a heard "full" stand for a written "four", and says nothing about a written "full". The entries of `VoxrCommandRecogniser`'s `soundAlikePairsAdded` and `builtInSoundAlikePairsSwitchedOff` fields, and the arguments of [`SetSoundAlikeMatching`](command-recogniser.md#methods), are of this type.
+
+| Property | Type | Description |
+|----------|------|-------------|
+| `Written` | `string` | The word as a pattern writes it, or the digit a number slot reads. One lowercase word. |
+| `Heard` | `string` | The word the decoder may return in its place. One lowercase word. |
+
+**Constructor** -- `public VoxrSoundAlikePair(string written, string heard)`. It does not validate. The parser checks each declared pair at its build, logs a warning for an empty word, a word holding a space, an uppercase word or two identical words, and ignores that pair.
+
+**Equality** -- two pairs are equal when both words are equal, compared ordinally.
+
+**`ToString()`** -- `"{Written}→{Heard}"`, e.g. `four→full`, the form the Command Debug window and the construction-time report use.
+
 ## See Also
 
 - [VoxrSpeechRecogniser](speech-recogniser.md) -- produces `VoxrResult` via `OnResult`; takes a `VoxrEndpointerProfile` in its `endpointerProfile` field
 - [VoxrCommandRecogniser](command-recogniser.md) -- produces `VoxrCommand` via `OnCommandRecognised`
 - [Command Definitions](command-definitions.md) -- defining patterns and slots
 - [Number Parser](number-parser.md) -- converting `NumberSequence` slot values returned by `GetSlot`
-- [Command Recognition](../command-recognition.md) -- how matching works
+- [Command Recognition](../command-recognition.md) -- how matching works, including [sound-alike matching](../command-recognition.md#sound-alike-matching) and `VoxrSoundAlikePair`

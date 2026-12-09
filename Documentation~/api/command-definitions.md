@@ -83,7 +83,7 @@ var heading = VoxrSlotDefinition.NumberSequence("heading", minWords: 1, maxWords
 | Value | Description |
 |-------|-------------|
 | `Enumerated` | Matches against a fixed set of allowed values and aliases. The matched value is the **canonical** value from `Values` — an alias resolves to its canonical form before the slot is filled, so the spoken variant never reaches your handler. |
-| `NumberSequence` | Greedily consumes consecutive number-word tokens from `VoxrNumberParser.DigitVocabulary` (zero–nineteen, the tens, plus "hundred" and "thousand"). The matched value is those words as spoken, not a number — convert with [`VoxrNumberParser`](number-parser.md). |
+| `NumberSequence` | Greedily consumes consecutive number-word tokens from `VoxrNumberParser.DigitVocabulary` (zero–nineteen, the tens, plus "hundred" and "thousand"). A live [sound-alike](../command-recognition.md#sound-alike-matching) next to a number word counts as the digit it sounds like ("to" as "two"). The matched value is those words as spoken, with sound-alikes normalised to their digits (heard as `one to four four`, the value is `"one two four four"`), not a number — convert with [`VoxrNumberParser`](number-parser.md). |
 
 ## VoxrCommandSet
 

@@ -61,7 +61,7 @@ so everything above works whether or not it appears on screen.
 ## What the sample covers
 
 - **Slots**: targets, weapons, quantity, named ranges, plus digit-sequence slots
-  for heading/elevation. A `NumberSequence` slot value is the words as spoken
+  for heading/elevation. A `NumberSequence` slot value is the words as spoken, with sound-alikes normalised to their digits
   (`"two seven zero"`, not `"270"`); `CommandDemo.TryParseNumberSlot` shows the
   canonical `VoxrNumberParser` conversion — digit sequence first, cardinal as
   fallback — that every consumer of such a slot needs.
