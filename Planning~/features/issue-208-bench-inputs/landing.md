@@ -18,11 +18,11 @@
 **What it could break.** bench.sh now hands the harness absolute `--fixtures`/`--manifest` paths, so the dump header's two path strings change. Nothing reads them. Scripts that grep bench.sh's old refusal text (`not a file: <path>`) see new wording.
 
 **How it was proven.**
-- A1 to A8 were run on the final tree (`.scratch/208/final.out`, `.scratch/208/a8.out`). For A1, main's rig and this one, staged at the same HEAD, gave byte-equal report.md and cases.json, fast and grid.
-- A5's third clause went to the human: see `blocked.md`.
+- A1 to A8 were run on the merged tree, 6ca6283 (`.scratch/208/final-merged.out`). For A1, main's rig and this one, staged at the same HEAD, gave byte-equal report.md and cases.json, fast and grid.
+- A5's third clause was waived by the human ("Waive it. Land it", 2026-12-09). The bench's self-check refuses to write a report against a pin whose finals differ, so "harness exit 1 in the report" cannot hold. The harness's exit 1 naming the altered case, and the bench's stop naming it, are in `blocked.md`.
 - A9 passed by an independent agent.
 - The independent code review blocked once. Its findings were fixed and re-reviewed: ACCEPT.
-- The full check was green at d54c845.
+- The full check was green on the pull request's head.
 - The harness was built with the cmake 3.22.1 under Unity 6000.4.7f1 and passed 52/52 against the committed pin.
 
 **Look-list.** `.scratch/208/final/moved/report.md` (a consumer-shaped run) and `.scratch/208/final/new-run/report.md` (a grammar with new words on its own pin).
