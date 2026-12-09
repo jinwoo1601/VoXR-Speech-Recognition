@@ -4031,11 +4031,21 @@ namespace VoXR.Commands
                     {
                         // _soundAlikes.Matches with its exact half inlined, as in the required
                         // branch below. This compare runs for every literal of every candidate,
-                        // and with no live pair the exact compare decides alone.
+                        // and with no live pair the exact compare decides alone. Through a pair
+                        // the literal takes the word only when the rest of the pattern cannot
+                        // match it exactly; otherwise the literal is left out, as the
+                        // switched-off matcher leaves it.
                         string literal = _optionalLiteralCache[element];
                         string heard = tokens[tokenIdx];
                         bool exact = string.Equals(heard, literal, StringComparison.Ordinal);
-                        if (exact || (_soundAlikes.HasPairs && _soundAlikes.Matches(literal, heard)))
+                        if (
+                            exact
+                            || (
+                                _soundAlikes.HasPairs
+                                && _soundAlikes.Matches(literal, heard)
+                                && !CanMatchNextExactly(pattern, patIdx + 1, heard)
+                            )
+                        )
                         {
                             if (!exact)
                                 CountSubstitution(ref substitutions, heard, literal, tokenIdx);
@@ -4268,11 +4278,13 @@ namespace VoXR.Commands
             return besideDigit && !CanMatchNextExactly(pattern, nextIdx, heard);
         }
 
-        // Guard (b) asks whether the pattern, resuming at nextIdx, can match the heard word exactly.
-        // Any element up to and including the first required one can be next, since each optional
-        // before it may be left out. A literal asks for its word, an enumerated slot for the first
-        // word of each value and alias, and a number slot for no word in particular. A run that
-        // took such a word would cost the exact match the switched-off matcher makes.
+        // Whether the pattern, resuming at nextIdx, can match the heard word exactly there. Any
+        // element up to and including the first required literal can be next: an optional may be
+        // left out, and the matcher goes on past a slot it misses, required or not. A literal asks
+        // for its word, an enumerated slot for the first word of each value and alias, and a
+        // number slot for any true digit. A sound-alike that took such a word, in a number run
+        // (guard (b)) or for an optional literal, would cost the exact match the switched-off
+        // matcher makes.
         bool CanMatchNextExactly(string[] pattern, int nextIdx, string heard)
         {
             if (pattern == null)
@@ -4281,26 +4293,23 @@ namespace VoXR.Commands
             for (int i = nextIdx; i < pattern.Length; i++)
             {
                 string element = pattern[i];
-                bool optional;
                 if (_slotNameCache.TryGetValue(element, out string slotName))
                 {
                     // Slot references were validated at construction, so this cannot miss.
                     int slotIdx = _slotIndex[slotName];
-                    if (
+                    bool takes =
                         _slots[slotIdx].Type == VoxrSlotType.Enumerated
-                        && _slotLookups[slotIdx].ContainsKey(heard)
-                    )
+                            ? _slotLookups[slotIdx].ContainsKey(heard)
+                            : VoxrNumberParser.DigitVocabulary.Contains(heard);
+                    if (takes)
                         return true;
-                    optional = _optionalSlotElements.Contains(element);
-                }
-                else
-                {
-                    optional = IsOptionalLiteral(element);
-                    string literal = optional ? _optionalLiteralCache[element] : element;
-                    if (string.Equals(heard, literal, StringComparison.Ordinal))
-                        return true;
+                    continue;
                 }
 
+                bool optional = IsOptionalLiteral(element);
+                string literal = optional ? _optionalLiteralCache[element] : element;
+                if (string.Equals(heard, literal, StringComparison.Ordinal))
+                    return true;
                 if (!optional)
                     return false;
             }
