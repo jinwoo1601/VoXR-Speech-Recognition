@@ -1,8 +1,8 @@
 // ============================================================================
 // Purpose:  Headless collector that auto-exports a Play Mode session's command diagnostics to JSON
 // Layer:    Editor
-// Owns:     VoxrDebugSessionLog (internal static class), Session, Entry, WordDto, AttemptDto, SlotDto (serializable DTOs)
-// Depends:  VoxrCommandRecogniser, VoxrMatchDiagnostics, VoxrMatchAttempt, VoxrDiagnosticSlotMatch, VoxrWord
+// Owns:     VoxrDebugSessionLog (internal static class), Session, Entry, WordDto, AttemptDto, SlotDto, SubstitutionDto (serializable DTOs)
+// Depends:  VoxrCommandRecogniser, VoxrMatchDiagnostics, VoxrMatchAttempt, VoxrDiagnosticSlotMatch, VoxrDiagnosticSubstitution, VoxrWord
 // ============================================================================
 using System;
 using System.Collections.Generic;
@@ -84,7 +84,12 @@ namespace VoXR.Editor
             + "runner-up happened to tie. runnerUpIntent can equal intent — a command's own "
             + "second phrasing, or the same pattern at a later start index. And because "
             + "earliest start outranks score, a runner-up can carry a HIGHER score than the "
-            + "winner; that is the selection order working, not a defect. Note the "
+            + "winner; that is the selection order working, not a defect. substitutions lists "
+            + "each heard word the attempt's match took as a different written word through a "
+            + "live sound-alike pair: heard is the word the decoder returned, written the pattern "
+            + "word or the digit a number slot read it as, and position its index into the "
+            + "whitespace-split inputText. It is empty when the match was exact, and on the "
+            + "synthetic attempts. Note the "
             + "numbers embedded in rejectReason text are formatted culture-invariantly, so the "
             + "decimal separator is always '.' whatever the Editor's locale. The scoring "
             + "model behind these numbers — the score "
@@ -254,6 +259,7 @@ namespace VoXR.Editor
             {
                 var a = attempts[i];
                 var slots = a.Slots ?? Array.Empty<VoxrDiagnosticSlotMatch>();
+                var substitutions = a.Substitutions ?? Array.Empty<VoxrDiagnosticSubstitution>();
 
                 var dto = new AttemptDto
                 {
@@ -271,7 +277,18 @@ namespace VoXR.Editor
                     runnerUpIntent = a.RunnerUpIntent ?? "",
                     runnerUpScore = a.RunnerUpScore,
                     slots = new SlotDto[slots.Length],
+                    substitutions = new SubstitutionDto[substitutions.Length],
                 };
+
+                for (int s = 0; s < substitutions.Length; s++)
+                {
+                    dto.substitutions[s] = new SubstitutionDto
+                    {
+                        heard = substitutions[s].Heard ?? "",
+                        written = substitutions[s].Written ?? "",
+                        position = substitutions[s].Position,
+                    };
+                }
 
                 for (int s = 0; s < slots.Length; s++)
                 {
@@ -352,6 +369,15 @@ namespace VoXR.Editor
             public string runnerUpIntent;
             public float runnerUpScore;
             public SlotDto[] slots;
+            public SubstitutionDto[] substitutions;
+        }
+
+        [Serializable]
+        internal class SubstitutionDto
+        {
+            public string heard;
+            public string written;
+            public int position;
         }
 
         [Serializable]
