@@ -1,24 +1,24 @@
 # Blocked - r17-pw-null-recognizer
 
-The fix is built, reviewed and proven as far as this machine can prove it. The full check is green on 6c86066. One thing waits for the human, the held Quest check.
+The human waived the Quest check ("Waive it. Land it."). The build took in main, opened pull request #223 and ran the full check on its head, da97ce2. That run stopped for the human, so #223 is back in draft.
 
-## The held Quest check (hold-list)
+## What happened
 
-This is a native-bridge change, so the on-device Quest check is held. The rebuilt `Runtime/Plugins/Android/arm64-v8a/libvosk-bridge.so` (commit 861e20b) carries the fix. Its exports are identical to the shipped one (21 symbols), and the fix's log string is in it once. The full check's own arm64 build on 6c86066 is byte-identical to it.
+- `full_check.py --base main` exited 3. EditMode passed 252/252. PlayMode was killed at its 360 s bound (`PlayMode: not green — timeout 360s`).
+- The stop line reads `PlayMode Unity killed after timeout 360s; D:/Workspace/VoXR TestGround/Temp/UnityLockfile present — pre-run bytes in D:/Workspace/VoXR-Speech-Recognition/.scratch/host-lock/rest/`.
+- The suite was still running when it was killed (last tests in `VoxrEagerCommitTests`), so it ran slow rather than hanging. Main brought PlayMode from 810 tests to about 912. On 6c86066, before the merge, PlayMode took 133 s.
+- During the run another project's Unity was open, `D:\Workspace\VR FTL-Like 3.trees\arm-consoles` (pid 1836, with two asset-import workers), started at 07:41-07:42 local, just before this run. It was competing for the CPU. That this caused the timeout is an inference, not a measurement.
 
-What to check, on the Quest 3 with the TestGround built from this tree:
+## State of the host (read-only checks)
 
-- Mic capture recognises commands.
-- Doff and don, and the Meta-button menu, each resume recognition.
-- logcat (`vosk-bridge:*`, `Unity:*`) shows no new bridge error.
+- TestGround's `Packages/manifest.json` and `Packages/packages-lock.json` are `cmp`-equal to `rest/`, so the packages are already restored.
+- The host lock is free. Its process, pid 11996, has exited.
+- This tree has `Tests~` and no `Tests`, and `git status` is clean.
+- The one leftover is `D:/Workspace/VoXR TestGround/Temp/UnityLockfile`, dated 07:45 local, which is this run's PlayMode start. No running Unity has TestGround open, so it is stale. Every later `host_run.py` refuses to start until it is gone.
 
-The refused-grammar path itself can't be driven from the public API on device, because `SetGrammar` refuses those grammars before the bridge sees them. The desktop harness covers it on the same bridge source.
+## What the human does
 
-## The full check, resolved
+1. Recovery, recipe step 5, which is yours. With no Unity open on TestGround, delete `D:/Workspace/VoXR TestGround/Temp/UnityLockfile`. Nothing else needs restoring.
+2. Tell the build to go on, ideally with the other project's Editor closed. The build then re-runs the full check on #223's head and marks #223 ready.
 
-The first round blocked also on the full check's native gates. They named the Unity 6000.3.7f1 install, which is gone. The human ruled "re-point full_check.py and the recipe to 6000.4.7f1 on this branch". The build did that in 6c86066. The full check on 6c86066 then passed whole, with EditMode 242/242, PlayMode 810/810, native arm64 built, native desktop 52/52, and samples green. `meta_check.py` passed too.
-
-## What the human can say
-
-- **The Quest check passed.** The build records the verdict as a ruling, re-runs the full check on the head, opens the pull request, and reports FINISHED.
-- **The Quest check failed.** Say what failed. The build records it and works on the fix, or reports why it can't.
+If PlayMode still runs past 360 s with nothing else open, the bound in `host_run.py` is too tight for the merged suite. Raising it changes the project's check, so it needs your ruling.
