@@ -41,6 +41,8 @@ The clips are WAVs, 48 kHz mono 16-bit PCM. The manifest is one JSON object, and
 - `provenance`. A string saying where the clips come from.
 - `cases`. An array with one entry per clip.
 
+The reader refuses any other top-level key.
+
 Each case has these keys:
 
 - `file` (required). The WAV's path relative to `--fixtures-root`, with `/` separators. Its basename names the case and must be unique. The manifest and the pin must list the same cases.
@@ -63,7 +65,7 @@ R="$(cygpath -am my)"
 (cd .scratch/mine/rig && dotnet run --no-build -- --bench truth-check --manifest "$R/manifest.json" --fixtures-root "$R")
 ```
 
-The negatives file has the same schema, with `expectedIntent` `""` and `expectedSlots` `[]` on every case. Its `voice` is optional, its `file` paths are relative to `--fixtures-root` too, and it passes the same check. Each negative is a spoken clip, a `phrase` and its one span, since `--condition` sets the noise against the speech. `bench.sh` reads the negatives only with `--condition`, and then falls back to the demo negatives when `--negatives` is not given, so pass yours with your `--manifest`.
+The negatives file has the same schema, with `expectedIntent` `""` and `expectedSlots` `[]` on every case. Its `voice` is optional, its `file` paths are relative to `--fixtures-root` too, and it passes the same check. A negative's basename must differ from every case's, since `--condition` names its outputs by basename. Each negative is a spoken clip, a `phrase` and its one span, since `--condition` sets the noise against the speech. `bench.sh` reads the negatives only with `--condition`, and then falls back to the demo negatives when `--negatives` is not given, so pass yours with your `--manifest`.
 
 ## 3. The pin
 
