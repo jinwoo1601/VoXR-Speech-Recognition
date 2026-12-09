@@ -3890,24 +3890,30 @@ namespace VoXR.Commands
         // forStartProbe is IsAdmissibleStart calling in from inside BuildCoverageTables, before
         // the coverage tables it would read exist. See the coverage block at the bottom.
         //
-        // Two readings. Matching is one greedy pass, so a word taken through a pair at one element
-        // can cost a better exact reading later in the pattern ("turn ?to {heading}" heard as
-        // "turn two seven zero": "two" taken for "to" leaves the heading short), and only the
-        // whole match's score shows which reading is better. So when the reading through the live
-        // pairs took any, the pattern is matched again with none, as the switched-off matcher
-        // matches it, and the exact reading is returned unless the other is a candidate at all
-        // and scores strictly higher; an equal score goes to the exact reading. The admission
-        // test is needed because a matched optional slot adds to the score while the required
-        // elements it ran over count as missed: "set {?a} {?unit} too now" heard as "set too
-        // three seven" reads 0.5 through the pair with two of three required elements missed,
+        // Three readings. Matching is one greedy pass, so a word taken through a pair at one
+        // element can cost the rest of the pattern a better reading, and only the whole match's
+        // score shows which reading is better. A pattern is matched first through the live pairs
+        // everywhere. When that reading took any pair, the pattern is also matched exactly, as the
+        // switched-off matcher matches it ("turn ?to {heading}" heard as "turn two seven zero":
+        // "two" taken for "to" leaves the heading short), and, when a literal took a pair, with
+        // the pairs inside number runs only ("turn two seven to", a heading of two seven two with
+        // its last "two" heard as "to": through every pair "?to" takes the first "two" and the
+        // heading is short, and exactly the last "to" is not a digit). With no literal through a
+        // pair the number-run reading is the all-pairs one, so it is not matched.
+        //
+        // The reading returned is the best one CompareCandidate admits, on a strictly higher
+        // score; an equal score goes to the first of exact, number runs, all pairs. The
+        // admission test is needed because a matched optional slot adds to the score while the
+        // required elements it ran over count as missed: "set {?a} {?unit} too now" heard as "set
+        // too three seven" reads 0.5 through the pair with two of three required elements missed,
         // which CompareCandidate refuses, against an admitted exact 0.4. A pattern then never
         // ranks lower switched on than off, and a pattern that took no pair is matched once.
         //
         // The returned MatchResult and the buffers the callers copy from (slot values, slot word
         // spans, and the substitution records the session debug log shows) all come from the
-        // reading returned: the exact reading carries no substitutions and its own slot values.
-        // The start probe reads neither the buffers nor the score's size, and claims the start
-        // when either reading does (see IsAdmissibleStart).
+        // reading returned, so its pass is the last one run: the exact pass runs last, and a
+        // reading that beats it is matched again. The start probe reads neither the buffers nor
+        // the score's size, and claims the start when any reading does (see IsAdmissibleStart).
         MatchResult TryMatchScored(
             string[] tokens,
             int startIdx,
@@ -3916,16 +3922,35 @@ namespace VoXR.Commands
             bool forStartProbe = false
         )
         {
-            var throughPairs = MatchReading(
+            var all = MatchReading(
                 tokens,
                 startIdx,
                 pattern,
                 searchStart,
                 forStartProbe,
-                _soundAlikes
+                _soundAlikes,
+                _soundAlikes,
+                out bool literalTookPair
             );
-            if (throughPairs.Substitutions == 0 || (forStartProbe && ClaimsStart(throughPairs)))
-                return throughPairs;
+            if (all.Substitutions == 0 || (forStartProbe && ClaimsStart(all)))
+                return all;
+
+            var runs = default(MatchResult);
+            if (literalTookPair)
+            {
+                runs = MatchReading(
+                    tokens,
+                    startIdx,
+                    pattern,
+                    searchStart,
+                    forStartProbe,
+                    VoxrSoundAlikeTable.Off,
+                    _soundAlikes,
+                    out _
+                );
+                if (forStartProbe && ClaimsStart(runs))
+                    return runs;
+            }
 
             var exact = MatchReading(
                 tokens,
@@ -3933,34 +3958,57 @@ namespace VoXR.Commands
                 pattern,
                 searchStart,
                 forStartProbe,
-                VoxrSoundAlikeTable.Off
+                VoxrSoundAlikeTable.Off,
+                VoxrSoundAlikeTable.Off,
+                out _
             );
-            bool pairsWin =
-                IsAdmitted(throughPairs) && (!IsAdmitted(exact) || throughPairs.Score > exact.Score);
-            if (forStartProbe || !pairsWin)
+            if (forStartProbe)
                 return exact;
 
-            // The exact pass wrote over the buffers; matching through the pairs again puts back
-            // the reading returned. It runs only where a pair won the pattern a better score.
-            return MatchReading(tokens, startIdx, pattern, searchStart, forStartProbe, _soundAlikes);
+            bool runsWin = literalTookPair && Outscores(runs, exact);
+            bool allWins = Outscores(all, runsWin ? runs : exact);
+            if (!runsWin && !allWins)
+                return exact;
+
+            // The exact pass wrote over the buffers; matching the winner again puts its own back.
+            return MatchReading(
+                tokens,
+                startIdx,
+                pattern,
+                searchStart,
+                forStartProbe,
+                allWins ? _soundAlikes : VoxrSoundAlikeTable.Off,
+                _soundAlikes,
+                out _
+            );
         }
+
+        // Whether reading a displaces reading b: CompareCandidate admits a, and refuses b or
+        // scores it strictly lower.
+        static bool Outscores(in MatchResult a, in MatchResult b) =>
+            IsAdmitted(a) && (!IsAdmitted(b) || a.Score > b.Score);
 
         // Whether CompareCandidate takes a match as a candidate at all: a positive score, and no
         // more required elements missed than matched (DR-7). Its first two tests, before any key.
         static bool IsAdmitted(in MatchResult match) =>
             match.Score > 0f && match.MissedRequired <= match.MatchedRequired;
 
-        // One reading of a pattern at startIdx, through the given pair table: the parser's live
-        // pairs, or VoxrSoundAlikeTable.Off for the exact reading.
+        // One reading of a pattern at startIdx. literalPairs is the table pattern literals match
+        // through and runPairs the one number runs read sound-alikes through: the parser's live
+        // pairs, or VoxrSoundAlikeTable.Off for none. literalTookPair says whether a literal
+        // matched a heard word through a pair.
         MatchResult MatchReading(
             string[] tokens,
             int startIdx,
             string[] pattern,
             int searchStart,
             bool forStartProbe,
-            VoxrSoundAlikeTable pairs
+            VoxrSoundAlikeTable literalPairs,
+            VoxrSoundAlikeTable runPairs,
+            out bool literalTookPair
         )
         {
+            literalTookPair = false;
             int tokenIdx = startIdx;
             float rawScore = 0f;
             // Dynamic denominator: required elements always count toward it, but optional
@@ -4024,7 +4072,7 @@ namespace VoXR.Commands
                         matchedValue = TryMatchNumberSequence(tokens, tokenIdx,
                             _slots[slotIdx].MinWords,
                             _slots[slotIdx].MaxWords,
-                            pairs,
+                            runPairs,
                             out consumed,
                             out soundAlikes,
                             patIdx + 1 < pattern.Length ? pattern[patIdx + 1] : null,
@@ -4043,7 +4091,7 @@ namespace VoXR.Commands
                         {
                             for (int t = tokenIdx; t < tokenIdx + consumed; t++)
                             {
-                                string digit = pairs.DigitFor(tokens[t]);
+                                string digit = runPairs.DigitFor(tokens[t]);
                                 if (digit != null)
                                     CountSubstitution(ref substitutions, tokens[t], digit, t);
                             }
@@ -4093,16 +4141,19 @@ namespace VoXR.Commands
                 {
                     if (tokenIdx < tokens.Length)
                     {
-                        // pairs.Matches with its exact half inlined, as in the required branch
-                        // below. This compare runs for every literal of every candidate, and with
-                        // no live pair the exact compare decides alone.
+                        // literalPairs.Matches with its exact half inlined, as in the required
+                        // branch below. This compare runs for every literal of every candidate,
+                        // and with no live pair the exact compare decides alone.
                         string literal = _optionalLiteralCache[element];
                         string heard = tokens[tokenIdx];
                         bool exact = string.Equals(heard, literal, StringComparison.Ordinal);
-                        if (exact || (pairs.HasPairs && pairs.Matches(literal, heard)))
+                        if (exact || (literalPairs.HasPairs && literalPairs.Matches(literal, heard)))
                         {
                             if (!exact)
+                            {
                                 CountSubstitution(ref substitutions, heard, literal, tokenIdx);
+                                literalTookPair = true;
+                            }
                             rawScore += OptionalLiteralScore;
                             denominator += OptionalLiteralScore;
                             literalCount++;
@@ -4118,10 +4169,13 @@ namespace VoXR.Commands
                     denominator += MatchScore;
                     string heard = tokenIdx < tokens.Length ? tokens[tokenIdx] : null;
                     bool exact = string.Equals(heard, element, StringComparison.Ordinal);
-                    if (exact || (heard != null && pairs.HasPairs && pairs.Matches(element, heard)))
+                    if (exact || (heard != null && literalPairs.HasPairs && literalPairs.Matches(element, heard)))
                     {
                         if (!exact)
+                        {
                             CountSubstitution(ref substitutions, heard, element, tokenIdx);
+                            literalTookPair = true;
+                        }
                         rawScore += MatchScore;
                         literalCount++;
                         matchedRequired++;
