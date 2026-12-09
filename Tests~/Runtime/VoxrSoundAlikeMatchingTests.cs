@@ -1,0 +1,964 @@
+// ============================================================================
+// Purpose:  Tests for sound-alike matching (sound-alike-matching requirements A1-A15)
+// Layer:    Tests.Runtime
+// Owns:     VoxrSoundAlikeMatchingTests, VoxrSoundAlikeEagerTests, VoxrSoundAlikeRecogniserTests (public classes)
+// Depends:  VoxrCommandParser, VoxrCommandRecogniser, VoxrSoundAlikePair, VoxrNumberParser
+// ============================================================================
+using System;
+using System.Text.RegularExpressions;
+using NUnit.Framework;
+using UnityEngine;
+using UnityEngine.TestTools;
+using VoXR.Commands;
+
+namespace VoXR.Tests.Runtime
+{
+    // Parser-level behaviour. Each test name carries the criterion it proves.
+    public class VoxrSoundAlikeMatchingTests
+    {
+        // The recogniser's default minScore: a command "fires" here when the parser hands back
+        // the intended command complete and at or above it, which is what the recogniser's own
+        // gate asks of an utterance with no word data.
+        const float FireGate = 0.6f;
+
+        static VoxrCommandDefinition Cmd(string intent, params string[][] patterns) =>
+            new VoxrCommandDefinition(intent, patterns);
+
+        static string[] P(params string[] elements) => elements;
+
+        static VoxrSoundAlikePair Pair(string written, string heard) =>
+            new VoxrSoundAlikePair(written, heard);
+
+        // The Long Burn's near-sound-alike pairs (design, Consumer pairs).
+        static readonly VoxrSoundAlikePair[] LongBurnPairs =
+        {
+            Pair("four", "full"),
+            Pair("full", "four"),
+            Pair("four", "forward"),
+            Pair("five", "fire"),
+            Pair("one", "on"),
+        };
+
+        static VoxrSoundAlikeOptions WithPairs(params VoxrSoundAlikePair[] added) =>
+            new VoxrSoundAlikeOptions(true, added, null);
+
+        // The issue #219 grammar: `range to track {track}`, track four digits wide, no twin.
+        static VoxrCommandParser Issue219Parser(VoxrSoundAlikeOptions options = null) =>
+            new VoxrCommandParser(
+                new[] { VoxrSlotDefinition.NumberSequence("track", minWords: 4, maxWords: 4) },
+                new[] { Cmd("query_closure", P("range", "to", "track", "{track}")) },
+                soundAlikes: options
+            );
+
+        // A grammar reproducing each survey C1 utterance's pattern and slot widths.
+        static VoxrSlotDefinition[] LongBurnSlots() =>
+            new[]
+            {
+                VoxrSlotDefinition.NumberSequence("track", minWords: 4, maxWords: 4),
+                VoxrSlotDefinition.NumberSequence("range", minWords: 1, maxWords: 2),
+                VoxrSlotDefinition.NumberSequence("heading", minWords: 3, maxWords: 3),
+                VoxrSlotDefinition.NumberSequence("mark", minWords: 1, maxWords: 2),
+            };
+
+        static VoxrCommandDefinition[] LongBurnCommands() =>
+            new[]
+            {
+                Cmd("query_closure", P("range", "to", "track", "{track}")),
+                Cmd("match_velocity", P("match", "velocity", "track", "{track}")),
+                Cmd(
+                    "close_to",
+                    P("close", "to", "{range}", "clicks", "on", "track", "{track}"),
+                    P("close", "to", "{range}")
+                ),
+                Cmd(
+                    "heading",
+                    P("heading", "{heading}", "plus", "{mark}"),
+                    P("heading", "{heading}", "minus", "{mark}")
+                ),
+                Cmd("full_stop", P("full", "stop")),
+                Cmd("ahead_forward", P("ahead", "forward")),
+                Cmd("cease_fire", P("cease", "fire")),
+            };
+
+        // A parser with the definitions it was built from, so a test can ask what the recogniser
+        // would fire.
+        sealed class Grammar
+        {
+            readonly VoxrCommandDefinition[] _commands;
+            readonly VoxrCommandParser _parser;
+
+            internal Grammar(
+                VoxrSlotDefinition[] slots,
+                VoxrCommandDefinition[] commands,
+                VoxrSoundAlikeOptions options = null
+            )
+            {
+                _commands = commands;
+                _parser = new VoxrCommandParser(slots, commands, soundAlikes: options);
+            }
+
+            // The first result of the intent, when it is complete and clears the gate; null
+            // when there is none.
+            internal VoxrCommand? Fired(string text, string intent)
+            {
+                foreach (var result in _parser.Parse(text))
+                {
+                    var cmd = result.Command;
+                    if (cmd.Intent != intent)
+                        continue;
+
+                    var definition = Array.Find(_commands, c => c.Intent == intent);
+                    return cmd.Score >= FireGate && !VoxrCommandParser.HasUnfilledRequiredSlot(cmd, definition)
+                        ? cmd
+                        : (VoxrCommand?)null;
+                }
+                return null;
+            }
+        }
+
+        static Grammar LongBurnGrammar(bool withLongBurnPairs) =>
+            new Grammar(
+                LongBurnSlots(),
+                LongBurnCommands(),
+                withLongBurnPairs ? WithPairs(LongBurnPairs) : null
+            );
+
+        // ---------- A1: issue #219 fires with no consumer change ----------
+
+        [TestCase("range to track one to four four", "one two four four")]
+        [TestCase("range to track one to zero one", "one two zero one")]
+        public void A1_Issue219_FiresWithTheTrackNormalised(string heard, string track)
+        {
+            var parser = Issue219Parser();
+
+            var results = parser.Parse(heard);
+
+            Assert.AreEqual(1, results.Length, $"\"{heard}\" fires one command");
+            Assert.AreEqual("query_closure", results[0].Command.Intent);
+            Assert.AreEqual(track, results[0].Command.GetSlot("track"));
+            Assert.AreEqual(1f, results[0].Command.Score, "every element matched");
+        }
+
+        // ---------- A2: every survey C1 transcript, both configurations ----------
+
+        // Built-in pairs alone fix the to/two transcripts, so these fire in both configurations.
+        [TestCase("range to track one to four four", "query_closure", "track", "one two four four")]
+        [TestCase("range to track one to zero one", "query_closure", "track", "one two zero one")]
+        [TestCase("match velocity track one to eight eight", "match_velocity", "track", "one two eight eight")]
+        public void A2_C1_TwoHeardAsTo_FiresWithAndWithoutTheLongBurnPairs(
+            string heard,
+            string intent,
+            string slot,
+            string digits
+        )
+        {
+            foreach (bool withPairs in new[] { true, false })
+            {
+                var cmd = LongBurnGrammar(withPairs).Fired(heard, intent);
+
+                Assert.IsTrue(cmd.HasValue, $"\"{heard}\" fires {intent} (Long Burn pairs: {withPairs})");
+                Assert.AreEqual(digits, cmd.Value.GetSlot(slot));
+            }
+        }
+
+        // The near sound-alikes: each fires only once The Long Burn's pairs are added.
+        [TestCase("close two three clicks on track one two four full", "close_to", "track", "one two four four")]
+        [TestCase("close two five clicks on track one two zero on", "close_to", "track", "one two zero one")]
+        [TestCase("heading two two fire plus zero five", "heading", "heading", "two two five")]
+        [TestCase("heading one three five minus forward zero", "heading", "mark", "four zero")]
+        [TestCase("match velocity track one two full four", "match_velocity", "track", "one two four four")]
+        [TestCase("range to track one forward zero zero", "query_closure", "track", "one four zero zero")]
+        public void A2_C1_NearSoundAlike_FiresOnlyWithTheLongBurnPairs(
+            string heard,
+            string intent,
+            string slot,
+            string digits
+        )
+        {
+            var withPairs = LongBurnGrammar(true).Fired(heard, intent);
+            Assert.IsTrue(withPairs.HasValue, $"\"{heard}\" fires {intent} with the pairs added");
+            Assert.AreEqual(digits, withPairs.Value.GetSlot(slot), "its digits normalised");
+
+            Assert.IsFalse(
+                LongBurnGrammar(false).Fired(heard, intent).HasValue,
+                $"\"{heard}\" still does not fire {intent} without them"
+            );
+        }
+
+        [Test]
+        public void A2_C1_SlotStart_HeadingOneThreeFiveMinusForwardZero_ReadsTheMarkFromItsFirstWord()
+        {
+            var cmd = LongBurnGrammar(true).Fired("heading one three five minus forward zero", "heading");
+
+            Assert.IsTrue(cmd.HasValue);
+            Assert.AreEqual(1, cmd.Value.MatchedPatternIndex, "the minus pattern");
+            Assert.AreEqual("one three five", cmd.Value.GetSlot("heading"));
+            Assert.AreEqual(
+                "four zero",
+                cmd.Value.GetSlot("mark"),
+                "a sound-alike first in the run, with a true digit after it"
+            );
+        }
+
+        // The survey's 2026-10-16 "close two fire" (five heard as fire, to as two) is the one C1
+        // row the guards keep out: once the literal takes "two", "fire" is a run of one
+        // sound-alike with no true digit beside it, which guard (a) never reads as a number.
+        [Test]
+        public void A2_C1_CloseTwoFire_DoesNotFire_GuardAKeepsALoneSoundAlikeOut()
+        {
+            Assert.IsFalse(
+                LongBurnGrammar(true).Fired("close two fire", "close_to").HasValue,
+                "guard (a): \"fire\" alone after the literal is never a number"
+            );
+        }
+
+        // ---------- A3: the literal side replaces twins ----------
+
+        static VoxrSlotDefinition[] TwinSlots() =>
+            new[]
+            {
+                VoxrSlotDefinition.NumberSequence("track", minWords: 4, maxWords: 4),
+                VoxrSlotDefinition.NumberSequence("heading", minWords: 3, maxWords: 3),
+                VoxrSlotDefinition.NumberSequence("range", minWords: 1, maxWords: 2),
+                new VoxrSlotDefinition("pdc_mode", new[] { "auto", "manual" }),
+            };
+
+        // Each C2 phrase: its original pattern, the hand-written twin, and a transcript in which
+        // the decoder returned "two" (or "four") for the literal.
+        static readonly object[] C2Cases =
+        {
+            new object[] { "query_closure", P("range", "to", "track", "{track}"), P("range", "two", "track", "{track}"), "range two track one two four four" },
+            new object[] { "orient", P("orient", "to", "heading", "{heading}"), P("orient", "two", "heading", "{heading}"), "orient two heading two seven zero" },
+            new object[] { "time_to_overshoot", P("time", "to", "overshoot"), P("time", "two", "overshoot"), "time two overshoot" },
+            new object[] { "close_to", P("close", "to", "{range}", "clicks"), P("close", "two", "{range}", "clicks"), "close two three clicks" },
+            new object[] { "set_pdc", P("set", "p", "d", "c", "to", "{pdc_mode}"), P("set", "p", "d", "c", "two", "{pdc_mode}"), "set p d c two auto" },
+            new object[] { "full_stop", P("full", "stop"), P("four", "stop"), "four stop" },
+        };
+
+        // "four stop" needs The Long Burn's full→four; the to/two phrases need nothing added.
+        static VoxrSoundAlikeOptions C2Options => WithPairs(Pair("full", "four"));
+
+        [TestCaseSource(nameof(C2Cases))]
+        public void A3_C2_FiresWithoutTheTwin(string intent, string[] original, string[] twin, string heard)
+        {
+            var grammar = new Grammar(TwinSlots(), new[] { Cmd(intent, original) }, C2Options);
+
+            var cmd = grammar.Fired(heard, intent);
+
+            Assert.IsTrue(cmd.HasValue, $"\"{heard}\" fires {intent} with no twin pattern");
+            Assert.AreEqual(0, cmd.Value.MatchedPatternIndex);
+            Assert.AreEqual(1f, cmd.Value.Score);
+        }
+
+        [TestCaseSource(nameof(C2Cases))]
+        public void A3_C2_WithTheTwinKept_TheExactTwinWinsTheTie(
+            string intent,
+            string[] original,
+            string[] twin,
+            string heard
+        )
+        {
+            // Original registered first: without the fewer-substitutions key the two tie on
+            // every key and registration order would give the win to the original.
+            var grammar = new Grammar(TwinSlots(), new[] { Cmd(intent, original, twin) }, C2Options);
+
+            var cmd = grammar.Fired(heard, intent);
+
+            Assert.IsTrue(cmd.HasValue);
+            Assert.AreEqual(1, cmd.Value.MatchedPatternIndex, "the twin matches exactly and wins");
+        }
+
+        // ---------- A4: guard (a) ----------
+
+        static Grammar DialGrammar(int minWords = 1, int maxWords = 4) =>
+            new Grammar(
+                new[] { VoxrSlotDefinition.NumberSequence("n", minWords, maxWords) },
+                new[]
+                {
+                    Cmd("dial", P("dial", "{n}")),
+                    Cmd("mode_weapons", P("switch", "to", "weapons")),
+                }
+            );
+
+        [TestCase("dial to")]
+        [TestCase("dial to to")]
+        public void A4_GuardA_SoundAlikesAlone_AreNeverANumber(string heard)
+        {
+            Assert.IsFalse(DialGrammar().Fired(heard, "dial").HasValue, $"\"{heard}\" holds no digit");
+        }
+
+        [TestCase("dial to one", "two one")]
+        [TestCase("dial one to", "one two")]
+        [TestCase("dial one to to five", "one two two five")]
+        public void A4_GuardA_ASoundAlikeNextToADigit_ReadsAsItsDigit(string heard, string digits)
+        {
+            var cmd = DialGrammar().Fired(heard, "dial");
+
+            Assert.IsTrue(cmd.HasValue);
+            Assert.AreEqual(digits, cmd.Value.GetSlot("n"));
+        }
+
+        // ---------- A5: guard (b) ----------
+
+        [Test]
+        public void A5_GuardB_SetOneToFour_KeepsToForTheLiteral()
+        {
+            var grammar = new Grammar(
+                new[]
+                {
+                    VoxrSlotDefinition.NumberSequence("a", minWords: 1, maxWords: 3),
+                    VoxrSlotDefinition.NumberSequence("b", minWords: 1, maxWords: 3),
+                },
+                new[] { Cmd("set", P("set", "{a}", "to", "{b}")) }
+            );
+
+            var cmd = grammar.Fired("set one to four", "set");
+
+            Assert.IsTrue(cmd.HasValue);
+            Assert.AreEqual("one", cmd.Value.GetSlot("a"));
+            Assert.AreEqual("four", cmd.Value.GetSlot("b"));
+        }
+
+        // ---------- A6: guard (c) ----------
+
+        [Test]
+        public void A6_GuardC_ASoundAlikeTakesOneOfTheMaxWidthPlaces()
+        {
+            var cmd = DialGrammar(1, 3).Fired("dial one to three four", "dial");
+
+            Assert.IsTrue(cmd.HasValue);
+            Assert.AreEqual(
+                "one two three",
+                cmd.Value.GetSlot("n"),
+                "with \"to\" counted the run is full at three, so \"four\" is left out"
+            );
+        }
+
+        [Test]
+        public void A6_GuardC_ASoundAlikeCountsTowardTheMinWidth()
+        {
+            var cmd = DialGrammar(3, 3).Fired("dial one to three", "dial");
+
+            Assert.IsTrue(cmd.HasValue, "two true digits reach a min of three only with \"to\" counted");
+            Assert.AreEqual("one two three", cmd.Value.GetSlot("n"));
+        }
+
+        [Test]
+        public void A6_GuardC_ADigitPastTheCapDoesNotSupportASoundAlikeBeforeIt()
+        {
+            // Max one: "to" at the start could only lean on the digit after it, which the cap
+            // leaves outside the run.
+            Assert.IsFalse(DialGrammar(1, 1).Fired("dial to one", "dial").HasValue);
+        }
+
+        // ---------- A7: the value ----------
+
+        [Test]
+        public void A7_TheValueIsDigitWords_AndTheRawTextKeepsWhatWasHeard()
+        {
+            var cmd = Issue219Parser().Parse("range to track one to four four")[0].Command;
+
+            Assert.AreEqual("one two four four", cmd.GetSlot("track"));
+            Assert.AreEqual(1244, VoxrNumberParser.ParseDigitSequence(cmd.GetSlot("track")));
+            Assert.AreEqual("range to track one to four four", cmd.RawText);
+        }
+
+        [Test]
+        public void A7_TheHeardWordsConfidenceCountsLikeAnyOther()
+        {
+            var words = new[]
+            {
+                new VoxrWord("range", 0.9f, 0f, 0.1f),
+                new VoxrWord("to", 0.9f, 0.1f, 0.2f),
+                new VoxrWord("track", 0.9f, 0.2f, 0.3f),
+                new VoxrWord("one", 0.9f, 0.3f, 0.4f),
+                new VoxrWord("to", 0.35f, 0.4f, 0.5f),
+                new VoxrWord("four", 0.9f, 0.5f, 0.6f),
+                new VoxrWord("four", 0.9f, 0.6f, 0.7f),
+            };
+
+            var cmd = Issue219Parser().Parse("range to track one to four four", words)[0].Command;
+
+            Assert.AreEqual(0.35f, cmd.Confidence, 1e-6f, "the heard \"to\" is the weakest word");
+        }
+
+        // ---------- A8: scoring and the tie-break ----------
+
+        // The second case is charged for a leading word, so the parity holds below 1.0 too.
+        [TestCase("range two track one two four four")]
+        [TestCase("track range two track one two four four")]
+        public void A8_ALiteralSoundAlikeScoresExactlyWhatTheTwinScores(string heard)
+        {
+            var slots = new[] { VoxrSlotDefinition.NumberSequence("track", minWords: 4, maxWords: 4) };
+            var throughSoundAlike = new VoxrCommandParser(
+                slots,
+                new[] { Cmd("query_closure", P("range", "to", "track", "{track}")) }
+            );
+            var throughTwin = new VoxrCommandParser(
+                slots,
+                new[] { Cmd("query_closure", P("range", "two", "track", "{track}")) }
+            );
+
+            Assert.AreEqual(
+                throughTwin.Parse(heard)[0].Command.Score,
+                throughSoundAlike.Parse(heard)[0].Command.Score,
+                0f
+            );
+        }
+
+        [Test]
+        public void A8_ASlotSoundAlikeScoresExactlyWhatTheExactDigitsScore()
+        {
+            var parser = Issue219Parser();
+
+            Assert.AreEqual(
+                parser.Parse("range to track one two four four")[0].Command.Score,
+                parser.Parse("range to track one to four four")[0].Command.Score,
+                0f
+            );
+        }
+
+        [Test]
+        public void A8_AcrossIntents_TheExactMatchWinsWhereRegistrationOrderUsedTo()
+        {
+            var parser = new VoxrCommandParser(
+                Array.Empty<VoxrSlotDefinition>(),
+                new[]
+                {
+                    Cmd("go_to_base", P("go", "to", "base")),
+                    Cmd("go_two_base", P("go", "two", "base")),
+                }
+            );
+
+            Assert.AreEqual("go_two_base", parser.Parse("go two base")[0].Command.Intent);
+            Assert.AreEqual("go_to_base", parser.Parse("go to base")[0].Command.Intent);
+        }
+
+        static VoxrCommandParser.MatchResult Candidate(int literalCount, int substitutions) =>
+            new VoxrCommandParser.MatchResult
+            {
+                Score = 1f,
+                ConsumedEndIdx = 4,
+                LiteralCount = literalCount,
+                MatchedRequired = 3,
+                Substitutions = (ushort)substitutions,
+            };
+
+        [Test]
+        public void A8_FewerSubstitutions_BreaksATieOnEveryOtherKey()
+        {
+            Assert.AreEqual(
+                VoxrCommandParser.CandidateOrder.Better,
+                VoxrCommandParser.CompareCandidate(Candidate(2, 0), 0, 1f, 0, 4, 2, 0, 1)
+            );
+            Assert.AreEqual(
+                VoxrCommandParser.CandidateOrder.Worse,
+                VoxrCommandParser.CompareCandidate(Candidate(2, 1), 0, 1f, 0, 4, 2, 0, 0)
+            );
+            Assert.AreEqual(
+                VoxrCommandParser.CandidateOrder.Tied,
+                VoxrCommandParser.CompareCandidate(Candidate(2, 1), 0, 1f, 0, 4, 2, 0, 1)
+            );
+        }
+
+        [Test]
+        public void A8_FewerSubstitutions_NeverOverridesAnExistingKey()
+        {
+            Assert.AreEqual(
+                VoxrCommandParser.CandidateOrder.Better,
+                VoxrCommandParser.CompareCandidate(Candidate(3, 2), 0, 1f, 0, 4, 2, 0, 0),
+                "the higher literal count still wins, however many sound-alikes it took"
+            );
+        }
+
+        // ---------- A9: one predicate everywhere (parse side; the eager checks are below) ----------
+
+        [Test]
+        public void A9_StartWords_APatternThatCanStartWithToCanStartWithTwo()
+        {
+            // `to base now` cannot be read from "to" alone, so only the start-word set can stop
+            // cease_fire being charged for the word after it. The number slot is what puts "two"
+            // in the grammar without making it a start word of its own.
+            var parser = new VoxrCommandParser(
+                new[] { VoxrSlotDefinition.NumberSequence("n", minWords: 1, maxWords: 3) },
+                new[]
+                {
+                    Cmd("cease_fire", P("cease", "fire")),
+                    Cmd("go_to_base", P("to", "base", "now")),
+                    Cmd("dial", P("dial", "{n}")),
+                }
+            );
+
+            Assert.AreEqual(
+                parser.Parse("cease fire to")[0].Command.Score,
+                parser.Parse("cease fire two")[0].Command.Score,
+                0f,
+                "\"two\" can begin `to base now`, so it is not left unexplained"
+            );
+        }
+
+        // ---------- A10: live pairs ----------
+
+        [Test]
+        public void A10_APairIsLiveOnlyWhenBothWordsAreInTheGrammar()
+        {
+            var withDigits = new VoxrCommandParser(
+                new[] { VoxrSlotDefinition.NumberSequence("n", minWords: 1, maxWords: 3) },
+                new[] { Cmd("mode_weapons", P("switch", "to", "weapons")), Cmd("dial", P("dial", "{n}")) }
+            );
+            var wordsOnly = new VoxrCommandParser(
+                Array.Empty<VoxrSlotDefinition>(),
+                new[] { Cmd("mode_weapons", P("switch", "to", "weapons")) }
+            );
+
+            CollectionAssert.AreEquivalent(
+                new[] { Pair("two", "to"), Pair("to", "two") },
+                withDigits.SoundAlikes.LivePairs
+            );
+            Assert.AreEqual(1, withDigits.Parse("switch two weapons").Length);
+
+            CollectionAssert.IsEmpty(wordsOnly.SoundAlikes.LivePairs, "\"two\" is no grammar word here");
+            Assert.AreEqual(
+                0,
+                wordsOnly.Parse("switch two weapons").Length,
+                "a built-in pair whose words are not both in the grammar has no effect"
+            );
+        }
+
+        [Test]
+        public void A10_AnAddedPairIsLiveOnlyWhenBothWordsAreInTheGrammar()
+        {
+            var parser = new VoxrCommandParser(
+                new[] { VoxrSlotDefinition.NumberSequence("track", minWords: 4, maxWords: 4) },
+                new[] { Cmd("match_velocity", P("match", "velocity", "track", "{track}")) },
+                soundAlikes: WithPairs(Pair("four", "full"))
+            );
+
+            CollectionAssert.DoesNotContain(parser.SoundAlikes.LivePairs, Pair("four", "full"));
+        }
+
+        // ---------- A11: the switch off ----------
+
+        [Test]
+        public void A11_SwitchedOff_MatchingIsExact()
+        {
+            var parser = Issue219Parser(VoxrSoundAlikeOptions.Off);
+
+            var results = parser.Parse("range to track one to four four");
+
+            CollectionAssert.IsEmpty(parser.SoundAlikes.LivePairs);
+            Assert.IsTrue(
+                results.Length == 0 || !results[0].Command.HasSlot("track"),
+                "today's exact matcher reads no track from \"one to four four\""
+            );
+        }
+
+        // ---------- A14: the parser constructor ----------
+
+        [Test]
+        public void A14_TheParserConstructorTakesAddedAndSwitchedOffPairs()
+        {
+            var parser = new VoxrCommandParser(
+                new[] { VoxrSlotDefinition.NumberSequence("track", minWords: 4, maxWords: 4) },
+                new[]
+                {
+                    Cmd("query_closure", P("range", "to", "track", "{track}")),
+                    Cmd("full_stop", P("full", "stop")),
+                },
+                soundAlikes: new VoxrSoundAlikeOptions(
+                    true,
+                    new[] { Pair("four", "full") },
+                    new[] { Pair("two", "to") }
+                )
+            );
+
+            CollectionAssert.Contains(parser.SoundAlikes.LivePairs, Pair("four", "full"));
+            CollectionAssert.DoesNotContain(parser.SoundAlikes.LivePairs, Pair("two", "to"));
+            CollectionAssert.Contains(
+                parser.SoundAlikes.LivePairs,
+                Pair("to", "two"),
+                "switching off two→to leaves to→two on"
+            );
+
+            Assert.AreEqual(
+                "one four zero four",
+                parser.Parse("range to track one full zero four")[0].Command.GetSlot("track")
+            );
+            Assert.IsFalse(
+                parser.Parse("range to track one to four four")[0].Command.HasSlot("track"),
+                "a digit heard as \"to\" no longer reads as two"
+            );
+            Assert.AreEqual(
+                "one two four four",
+                parser.Parse("range two track one two four four")[0].Command.GetSlot("track"),
+                "the literal \"to\" heard as \"two\" still matches"
+            );
+        }
+
+        // ---------- A15: bad declarations are reported, not thrown ----------
+
+        static VoxrCommandParser BuildWith(VoxrSoundAlikeOptions options) =>
+            new VoxrCommandParser(
+                Array.Empty<VoxrSlotDefinition>(),
+                new[] { Cmd("cease_fire", P("cease", "fire")) },
+                soundAlikes: options
+            );
+
+        [TestCase("", "two", "a word is empty")]
+        [TestCase("   ", "two", "a word is empty")]
+        [TestCase("four", "fu ll", "holds a space")]
+        [TestCase("four", "four", "both words are the same")]
+        [TestCase("Four", "full", "has uppercase letters")]
+        public void A15_AMalformedAddedPair_IsReportedAndIgnored(string written, string heard, string problem)
+        {
+            LogAssert.Expect(
+                LogType.Warning,
+                new Regex(
+                    $@"Sound-alike pair added \[0\] \(""{Regex.Escape(written)}"" heard as ""{Regex.Escape(heard)}""\) is ignored: .*{problem}"
+                )
+            );
+
+            VoxrCommandParser parser = null;
+            Assert.DoesNotThrow(() => parser = BuildWith(WithPairs(Pair(written, heard))));
+
+            CollectionAssert.DoesNotContain(parser.SoundAlikes.LivePairs, Pair(written, heard));
+            LogAssert.NoUnexpectedReceived();
+        }
+
+        [Test]
+        public void A15_SwitchingOffAPairThatIsNotBuiltIn_IsReportedAndIgnored()
+        {
+            LogAssert.Expect(
+                LogType.Warning,
+                new Regex(
+                    @"Sound-alike built-in pair switched off \[0\] \(""four"" heard as ""full""\) is ignored: it is not a built-in pair"
+                )
+            );
+
+            Assert.DoesNotThrow(
+                () => BuildWith(new VoxrSoundAlikeOptions(true, null, new[] { Pair("four", "full") }))
+            );
+            LogAssert.NoUnexpectedReceived();
+        }
+
+        [Test]
+        public void A15_AWellFormedPairBesideABadOne_StillApplies()
+        {
+            LogAssert.Expect(LogType.Warning, new Regex(@"pair added \[0\].*is ignored"));
+            LogAssert.Expect(LogType.Log, new Regex("Sound-alike pairs live in this grammar"));
+
+            var parser = new VoxrCommandParser(
+                new[] { VoxrSlotDefinition.NumberSequence("track", minWords: 4, maxWords: 4) },
+                new[]
+                {
+                    Cmd("match_velocity", P("match", "velocity", "track", "{track}")),
+                    Cmd("full_stop", P("full", "stop")),
+                },
+                soundAlikes: WithPairs(Pair("FOUR", "full"), Pair("four", "full"))
+            );
+
+            Assert.AreEqual(
+                "one two four four",
+                parser.Parse("match velocity track one two full four")[0].Command.GetSlot("track")
+            );
+        }
+    }
+
+    // A9's eager-commit tests: one per structural check the design names. Each grammar puts
+    // a word and its sound-alike at the position the check compares, and the switched-off
+    // parser shows the verdict the exact matcher gave.
+    public class VoxrSoundAlikeEagerTests
+    {
+        static VoxrCommandDefinition Cmd(string intent, params string[][] patterns) =>
+            new VoxrCommandDefinition(intent, patterns);
+
+        static string[] P(params string[] elements) => elements;
+
+        static string[] Tok(string text) => text.Split(' ');
+
+        static EagerCommitVerdict Verdict(VoxrCommandParser parser, string buffer) =>
+            parser.TryEagerCommit(Tok(buffer), null, 0.6f, 0.4f);
+
+        static VoxrCommandParser Build(
+            VoxrSlotDefinition[] slots,
+            VoxrCommandDefinition[] commands,
+            bool on = true
+        ) =>
+            new VoxrCommandParser(
+                slots,
+                commands,
+                soundAlikes: on ? null : VoxrSoundAlikeOptions.Off
+            );
+
+        [Test]
+        public void A9_TryEagerCommit_ABufferHoldingASoundAlikeCommitsAsItsExactFormDoes()
+        {
+            var commands = new[]
+            {
+                Cmd("mode_weapons", P("switch", "to", "weapons")),
+                Cmd("heading", P("heading", "{h}")),
+            };
+            var parser = Build(
+                new[] { VoxrSlotDefinition.NumberSequence("h", minWords: 3, maxWords: 3) },
+                commands
+            );
+
+            Assert.AreEqual(EagerCommitVerdict.Commit, Verdict(parser, "switch to weapons"));
+            Assert.AreEqual(EagerCommitVerdict.Commit, Verdict(parser, "switch two weapons"));
+        }
+
+        [Test]
+        public void A9_TerminalCheck_AFixedWidthRunWithASoundAlikeCommitsAsItsExactDigitsDo()
+        {
+            var parser = Build(
+                new[] { VoxrSlotDefinition.NumberSequence("track", minWords: 4, maxWords: 4) },
+                new[] { Cmd("query_closure", P("range", "to", "track", "{track}")) }
+            );
+
+            Assert.AreEqual(EagerCommitVerdict.Commit, Verdict(parser, "range to track one two four four"));
+            Assert.AreEqual(EagerCommitVerdict.Commit, Verdict(parser, "range to track one to four four"));
+        }
+
+        [Test]
+        public void A9_PatternStartWords_APatternStartingWithToCanStartWithTwo()
+        {
+            // `two` alone may be the first word of `to base` heard as "two base".
+            var commands = new[] { Cmd("count_two", P("two")), Cmd("go_to_base", P("to", "base")) };
+
+            var on = Build(Array.Empty<VoxrSlotDefinition>(), commands);
+            Assert.AreEqual(EagerCommitVerdict.HoldExtendable, Verdict(on, "two"));
+            Assert.AreEqual(EagerCommitVerdict.HoldExtendable, Verdict(on, "to"), "the sound-alike form holds too");
+
+            var off = Build(Array.Empty<VoxrSlotDefinition>(), commands, on: false);
+            Assert.AreEqual(EagerCommitVerdict.Commit, Verdict(off, "two"));
+        }
+
+        [Test]
+        public void A9_PrefixCheck_ALiteralComparesAsItsSoundAlike()
+        {
+            // `go two` is a prefix of `go to base` once "two" and "to" match the same heard word.
+            var commands = new[] { Cmd("go_two", P("go", "two")), Cmd("go_to_base", P("go", "to", "base")) };
+
+            var on = Build(Array.Empty<VoxrSlotDefinition>(), commands);
+            Assert.AreEqual(EagerCommitVerdict.HoldExtendable, Verdict(on, "go two"));
+            Assert.AreEqual(EagerCommitVerdict.HoldExtendable, Verdict(on, "go to"));
+
+            var off = Build(Array.Empty<VoxrSlotDefinition>(), commands, on: false);
+            Assert.AreEqual(EagerCommitVerdict.Commit, Verdict(off, "go two"));
+        }
+
+        [Test]
+        public void A9_SiblingPrefixCheck_TheSharedLiteralRunReadsThroughASoundAlike()
+        {
+            // `set to {a}` and `set two {b}` share "set to"/"set two" word for word once the pair
+            // is live, and {b} runs wider than {a}: "set to five" may grow into "set two five five".
+            var slots = new[]
+            {
+                VoxrSlotDefinition.NumberSequence("a", minWords: 1, maxWords: 1),
+                VoxrSlotDefinition.NumberSequence("b", minWords: 1, maxWords: 2),
+            };
+            var commands = new[]
+            {
+                Cmd("set_to", P("set", "to", "{a}")),
+                Cmd("set_two", P("set", "two", "{b}")),
+            };
+
+            Assert.AreEqual(EagerCommitVerdict.HoldExtendable, Verdict(Build(slots, commands), "set to five"));
+            Assert.AreEqual(
+                EagerCommitVerdict.Commit,
+                Verdict(Build(slots, commands, on: false), "set to five")
+            );
+        }
+
+        [Test]
+        public void A9_SlotStartCheck_ANumberSlotCanStartOnTheWordALiteralIsHeardAs()
+        {
+            // `call to` heard as "call two" may grow into `call {n} now`. One digit wide, so the
+            // slot cannot extend the literal and only the slot-start check can see it.
+            var slots = new[] { VoxrSlotDefinition.NumberSequence("n", minWords: 1, maxWords: 1) };
+            var commands = new[] { Cmd("call_to", P("call", "to")), Cmd("call_n", P("call", "{n}", "now")) };
+
+            var on = Build(slots, commands);
+            Assert.AreEqual(EagerCommitVerdict.HoldExtendable, Verdict(on, "call to"));
+            Assert.AreEqual(EagerCommitVerdict.HoldExtendable, Verdict(on, "call two"));
+
+            Assert.AreEqual(EagerCommitVerdict.Commit, Verdict(Build(slots, commands, on: false), "call to"));
+        }
+
+        [Test]
+        public void A9_SlotExtensionCheck_ASlotValueCanExtendTheWordALiteralIsHeardAs()
+        {
+            // `go two` heard as "go to" may grow into `go {place}` with place "to base".
+            var slots = new[] { new VoxrSlotDefinition("place", new[] { "to base", "home" }) };
+            var commands = new[] { Cmd("go_two", P("go", "two")), Cmd("go_place", P("go", "{place}")) };
+
+            var on = Build(slots, commands);
+            Assert.AreEqual(EagerCommitVerdict.HoldExtendable, Verdict(on, "go two"));
+            Assert.AreEqual(EagerCommitVerdict.HoldExtendable, Verdict(on, "go to"));
+
+            Assert.AreEqual(EagerCommitVerdict.Commit, Verdict(Build(slots, commands, on: false), "go two"));
+        }
+
+        [Test]
+        public void A8_TheEagerScanBreaksATwinTieAsTheFlushDoes()
+        {
+            var parser = Build(
+                Array.Empty<VoxrSlotDefinition>(),
+                new[]
+                {
+                    Cmd("time_to_overshoot", P("time", "to", "overshoot")),
+                    Cmd("time_two_overshoot", P("time", "two", "overshoot")),
+                }
+            );
+
+            Assert.AreEqual(EagerCommitVerdict.Commit, Verdict(parser, "time two overshoot"));
+            Assert.AreEqual("time_two_overshoot", parser.Parse("time two overshoot")[0].Command.Intent);
+        }
+    }
+
+    // The recogniser: the switch and the two lists, from code (A14), the rebuild on a
+    // command-set switch (A10), and warnings at configure (A15).
+    public class VoxrSoundAlikeRecogniserTests
+    {
+        GameObject _go;
+        VoxrCommandRecogniser _recogniser;
+
+        [SetUp]
+        public void SetUp()
+        {
+            _go = new GameObject("SoundAlikeRecogniser");
+            _recogniser = _go.AddComponent<VoxrCommandRecogniser>();
+        }
+
+        [TearDown]
+        public void TearDown()
+        {
+            if (_go != null)
+                UnityEngine.Object.DestroyImmediate(_go);
+        }
+
+        static VoxrSlotDefinition[] Slots() =>
+            new[] { VoxrSlotDefinition.NumberSequence("track", minWords: 4, maxWords: 4) };
+
+        static VoxrCommandDefinition[] Commands() =>
+            new[]
+            {
+                new VoxrCommandDefinition("query_closure", new[] { new[] { "range", "to", "track", "{track}" } }),
+                new VoxrCommandDefinition("full_stop", new[] { new[] { "full", "stop" } }),
+            };
+
+        void Configure()
+        {
+            _recogniser.Configure(Slots(), Commands());
+            _recogniser.BufferWindow = 0f;
+            _recogniser.CommandCooldown = 0f;
+        }
+
+        string FiredTrack(string text)
+        {
+            string track = null;
+            void OnRecognised(VoxrCommand cmd) => track = cmd.GetSlot("track");
+            _recogniser.OnCommandRecognised += OnRecognised;
+            _recogniser.InjectText(text);
+            _recogniser.OnCommandRecognised -= OnRecognised;
+            return track;
+        }
+
+        [Test]
+        public void A14_OnByDefault_Issue219FiresWithNoConsumerChange()
+        {
+            Configure();
+
+            Assert.AreEqual("one two four four", FiredTrack("range to track one to four four"));
+        }
+
+        [Test]
+        public void A14_CodePath_SetsTheSwitchAndBothLists()
+        {
+            _recogniser.SetSoundAlikeMatching(
+                true,
+                new[] { new VoxrSoundAlikePair("four", "full") },
+                new[] { new VoxrSoundAlikePair("two", "to") }
+            );
+            Configure();
+
+            Assert.AreEqual("one four zero four", FiredTrack("range to track one full zero four"));
+            Assert.IsNull(FiredTrack("range to track one to four four"), "two→to is switched off");
+            Assert.AreEqual(
+                "one two four four",
+                FiredTrack("range two track one two four four"),
+                "to→two, the other direction, still matches"
+            );
+        }
+
+        [Test]
+        public void A14_CodePath_TakesEffectOnTheNextParserBuild()
+        {
+            Configure();
+            _recogniser.SetSoundAlikeMatching(false);
+
+            Assert.AreEqual(
+                "one two four four",
+                FiredTrack("range to track one to four four"),
+                "the parser in use was built with the switch on"
+            );
+
+            _recogniser.RebuildParser();
+
+            Assert.IsNull(FiredTrack("range to track one to four four"), "the rebuilt parser is exact");
+        }
+
+        [Test]
+        public void A15_ABadDeclarationWarnsAtConfigure_NotWhenSet()
+        {
+            _recogniser.SetSoundAlikeMatching(true, new[] { new VoxrSoundAlikePair("four", "four") });
+            LogAssert.NoUnexpectedReceived();
+
+            LogAssert.Expect(
+                LogType.Warning,
+                new Regex(@"Sound-alike pair added \[0\] \(""four"" heard as ""four""\) is ignored: both words are the same")
+            );
+            LogAssert.Expect(LogType.Log, new Regex("Sound-alike pairs live in this grammar"));
+            Configure();
+            LogAssert.NoUnexpectedReceived();
+        }
+
+        [Test]
+        public void A10_SwitchingCommandSetsRebuildsTheLiveSet()
+        {
+            // Only the "too far" set puts "too" in the grammar, so to→too is live only there.
+            var withToo = new VoxrCommandSet(
+                "with_too",
+                new[]
+                {
+                    new VoxrCommandDefinition("mode_weapons", new[] { new[] { "switch", "to", "weapons" } }),
+                    new VoxrCommandDefinition("too_far", new[] { new[] { "too", "far" } }),
+                }
+            );
+            var plain = new VoxrCommandSet(
+                "plain",
+                new[] { new VoxrCommandDefinition("mode_weapons", new[] { new[] { "switch", "to", "weapons" } }) }
+            );
+            _recogniser.Configure(Array.Empty<VoxrSlotDefinition>(), new[] { withToo, plain });
+            _recogniser.BufferWindow = 0f;
+            _recogniser.CommandCooldown = 0f;
+
+            int fired = 0;
+            _recogniser.OnCommandRecognised += _ => fired++;
+
+            _recogniser.SetActiveSets("with_too");
+            _recogniser.InjectText("switch too weapons");
+            Assert.AreEqual(1, fired, "\"too\" is a grammar word while its set is active");
+            CollectionAssert.Contains(_recogniser.SoundAlikes.LivePairs, new VoxrSoundAlikePair("to", "too"));
+
+            _recogniser.SetActiveSets("plain");
+            _recogniser.InjectText("switch too weapons");
+            Assert.AreEqual(1, fired, "with that set off, \"too\" is no grammar word");
+            CollectionAssert.IsEmpty(_recogniser.SoundAlikes.LivePairs);
+
+            _recogniser.SetActiveSets("with_too");
+            _recogniser.InjectText("switch too weapons");
+            Assert.AreEqual(2, fired, "switching back rebuilds it again");
+        }
+    }
+}
