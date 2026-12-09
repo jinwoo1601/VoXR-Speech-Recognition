@@ -240,7 +240,7 @@ var heading = VoxrSlotDefinition.NumberSequence("heading", minWords: 1, maxWords
 // "heading one eight"      -> heading="one eight"
 ```
 
-The parser greedily consumes consecutive number words within the configured `minWords`/`maxWords` range. The accepted set is the full `VoxrNumberParser.DigitVocabulary` — zero through nineteen, the tens (twenty, thirty, …, ninety), plus `hundred` and `thousand`. The full vocabulary is merged into the grammar JSON automatically.
+The parser greedily consumes consecutive number words within the configured `minWords`/`maxWords` range. The accepted set is the full `VoxrNumberParser.DigitVocabulary`, plus a live sound-alike next to a digit ([Sound-alike matching](#sound-alike-matching)) — zero through nineteen, the tens (twenty, thirty, …, ninety), plus `hundred` and `thousand`. The full vocabulary is merged into the grammar JSON automatically.
 
 > **The slot value is the spoken words, not a number.** The value is the number words as spoken, with sound-alikes normalised to their digits. Heard as `one to four four`, a slot returns `"one two four four"` (see [Sound-alike matching](#sound-alike-matching)). `cmd.GetSlot("heading")` returns `"two seven zero"`, never `"270"`. `int.TryParse` on it fails on every utterance and returns `0` — silently, since `TryParse` does not throw — which reads as a command that simply never works. Convert the value yourself with [`VoxrNumberParser`](api/number-parser.md).
 
@@ -321,7 +321,7 @@ Inside a `NumberSequence` run, a heard word that is not a number word counts as 
 - **(b) The next literal keeps its word.** If the pattern element right after the slot is a literal that the heard word matches exactly, the word is left for that literal. `set {a} to {b}` heard as `set one to four` gives `a` = `"one"` and `b` = `"four"`.
 - **(c) The slot's width still holds.** A sound-alike takes one of the slot's `maxWords` places like any digit, and it counts toward `minWords`. A digit supports a sound-alike before it only if the digit also fits inside `maxWords`. Against a slot one to three words wide, `dial one to three four` reads "one two three".
 
-The first word of a run may be a sound-alike when a true digit follows it. With the pair `four`→`forward` added, `heading one three five minus forward zero` against `heading {heading} minus {mark}` gives `mark` = `"four zero"`.
+The first word of a run may be a sound-alike when a true digit follows it. With the pair `four`→`forward` added, and "forward" a word of the active grammar, `heading one three five minus forward zero` against `heading {heading} minus {mark}` gives `mark` = `"four zero"`.
 
 Enumerated slots are not covered. Their values and aliases are already yours to declare, so add an alias for a word the decoder swaps in.
 
@@ -333,7 +333,7 @@ A number slot returns each sound-alike written as the digit it stood for, so [`V
 
 A sound-alike match scores exactly what an exact match scores, with the same credit per element. That is also what a hand-written twin pattern scores, so removing a twin does not move a score. The heard word's confidence counts like any other word's.
 
-When two candidates tie on every key [selection](scoring.md#3-selection-which-candidate-wins) ranks, the one with fewer sound-alike substitutions wins, ahead of registration order. The key sits after every other key, so it changes no ordering that existed before and only settles what used to be a tie. With the twin `["switch", "two", "weapons"]` kept beside `["switch", "to", "weapons"]`, both match `switch two weapons`, and the twin wins because it matches exactly. The same holds across intents. Of two commands that differ only by a sound-alike, the one the heard word matches exactly wins.
+When two candidates tie on every key [selection](scoring.md#3-selection-which-candidate-wins) ranks, the one with fewer sound-alike substitutions wins, ahead of registration order. The key sits after every other key, so it changes no ordering that existed before and only settles what would otherwise fall to registration order. With the twin `["switch", "two", "weapons"]` kept beside `["switch", "to", "weapons"]`, both match `switch two weapons`, and the twin wins because it matches exactly. The same holds across intents. Of two commands that differ only by a sound-alike, the one the heard word matches exactly wins.
 
 ### Switch it off, add pairs, or switch off built-in pairs
 
