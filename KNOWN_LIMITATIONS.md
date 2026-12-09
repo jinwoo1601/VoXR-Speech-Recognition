@@ -51,16 +51,26 @@ download size.
   command, as it could before. And next to a number slot a to/two word is
   read by fixed rules, not by what was meant (see
   [the entry below](#a-sound-alike-beside-a-number-slot-is-read-by-a-fixed-rule-not-by-what-was-meant)).
-  A pattern that took a word through a pair is also matched exactly and, when
-  an optional literal took it, with optional literals exact and every other
-  pair kept. The best reading is kept, and an equal score goes to the exact
-  one, so no pattern scores lower than with the switch off.
+  A pattern that took a word through a pair is also matched exactly; when an
+  optional literal took it, with optional literals exact and every other pair
+  kept; and when a number run took it, with number runs exact and every other
+  pair kept. The best reading is kept, and an equal score goes to the one
+  that took fewer pairs, so the exact one wins every tie it is in, and no
+  pattern scores lower than with the switch off.
   `turn ?to {heading}`, `heading` three words wide, heard as
   `turn two seven to` (a heading of two seven two) fires with `heading` =
-  `"two seven two"` through the reading with the optional literal exact. A
+  `"two seven two"` through the reading with the optional literal exact, and
+  `go to {a} ?please to {b}` heard as `go two one to four` fires with `a` =
+  `"one"` and `b` = `"four"` through the reading with number runs exact. A
   reading that declines a pair on a required literal and keeps the pairs in
-  number runs, or takes a pair at one optional literal and declines one at
-  another, is never tried. The result can still differ from the
+  number runs, keeps the pairs on required literals and declines them both
+  on optional literals and in number runs, takes a pair at one optional
+  literal and declines one at another, or takes pairs in one number run and
+  declines them in another, is never tried. `set {a} ?please to {b}` heard
+  as `set one to four to` gives `b` = `"four"`, as with the switch off, and
+  `set ?for won {d} ?too to` heard as `set one one to` scores `0.78`, where
+  its twin `set ?for one {d} ?too to` scores `1.0`, so a pattern can still
+  read an utterance worse than its hand-written twin. The result can still differ from the
   switched-off one in the shapes that entry lists: a sound-alike at the
   start of a number run, a required homophone literal right before a number
   slot, a number slot or an optional literal that ends its pattern ahead of
@@ -85,7 +95,8 @@ download size.
     still works, and still wins its tie because it matches exactly; the
     parser's construction-time report names each twin the table now covers.
     Pruning one also removes its phrase from the decoder's grammar, which can
-    change what the decoder returns, so measure before you prune.
+    change what the decoder returns, and can lower a score in the mixes
+    above, so measure before you prune.
   - Prefer alternate patterns that avoid short function words. The sample's
     `mode_weapons` command uses both `["switch", "to", "weapons"]` and
     `["weapons", "mode"]`; the latter recognises reliably.
@@ -1382,10 +1393,11 @@ deliberate trade-offs rather than oversights.
   command itself.
 - **Repro**: five shapes, all with sound-alike matching on (the default) and
   the built-in pairs unless a shape says otherwise. Each pattern that took a
-  pair is read with every pair it can take, with none, and, when an optional
-  literal took one, with optional literals exact and every other pair kept,
-  and the best reading is kept (see
-  [Three readings, and the best one wins](Documentation~/command-recognition.md#three-readings-and-the-best-one-wins)),
+  pair is read with every pair it can take and with none; when an optional
+  literal took one, with optional literals exact and every other pair kept;
+  and when a number run took one, with number runs exact and every other pair
+  kept. The best reading is kept (see
+  [Four readings, and the best one wins](Documentation~/command-recognition.md#four-readings-and-the-best-one-wins)),
   so in each shape below a reading through a pair scores higher or the
   difference comes from another command.
   - **A sound-alike at the start of the run.** Register `set heading {heading}`
@@ -1446,8 +1458,12 @@ deliberate trade-offs rather than oversights.
   matches scores more than one that misses, so it takes the word first, and
   a slot or an optional literal that ends its pattern can take the next
   command's first word when that fills its own pattern better. No reading
-  looks past the pattern's end. A literal's reading is the one a
-  hand-written twin pattern would have given.
+  looks past the pattern's end. A hand-written twin pattern takes its word
+  exactly in every reading, so it can read the word differently, in either
+  direction. `set to {a} {b}`, `a` one to three words and `b` one word,
+  heard as `set two two seven one`, keeps the exact reading, `a` =
+  `"two two seven"` and `b` = `"one"` at `0.75`, where the twin
+  `set two {a} {b}` gives `a` = `"two seven one"` and leaves `b` unfilled.
 - **Workaround**:
   - Where a number slot ends its pattern, give it a `minWords` the spoken
     digits always reach. The exact reading then fills the slot, and the
