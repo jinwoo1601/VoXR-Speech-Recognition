@@ -29,3 +29,15 @@ So "harness exit 1 in the report" cannot hold: no report is written. The stop is
 ## Everything else
 
 A1, A2, A3, A4, A6, A7 and A8 are proven by runs on the final tree (`.scratch/208/final.out`, `.scratch/208/a8.out`), and A5's first two clauses too. A9 passed by an independent agent. The independent code review blocked on three findings. Two were fixed and re-reviewed (ACCEPT). The third is this clause. The full check is green at d54c845. `landing.md` is written, ready for the landing once the human rules.
+
+## 2026-12-09, after the ruling: the full check cannot run on the pull request's head
+
+The ruling ("Waive it. Land it") is in the trail. Main was taken in, A1 to A8 were rerun green on the merged tree, and pull request https://github.com/jinwoo1601/VoXR-Speech-Recognition/pull/224 is open. Its head, f5815e6, still needs the full check.
+
+The full check stops before any test: `stop: host not at rest: D:/Workspace/VoXR TestGround/Temp/UnityLockfile present` (exit 3, twice, `.scratch/208/full-check-head.log` and `full-check-head2.log`).
+
+- The lockfile is stale. No Unity process has TestGround open: the three running belong to `D:\Workspace\VR FTL-Like 3.trees\arm-consoles`. host_run waited 0 s for its own lock, so no run holds it. The file dates from 07:45 local on 2026-12-10, beside a `Temp/__Backupscenes`, which suggests an Editor session that did not exit cleanly.
+- The rest of the host is at rest: `Packages/manifest.json` points at the main checkout, and no tree has a renamed `Tests`.
+- Clearing a stale `Temp/UnityLockfile` is recovery step 5 of `Planning~/verification-recipe.md`, the human's act. The build does not delete outside its tree.
+
+The way on: once the lockfile is cleared, the build runs `py "Planning~/host-run/full_check.py" --base main` and meta_check on the pull request's head and reports FINISHED. The last full check, at d54c845 before main was taken in, was green (EditMode 242/242, PlayMode 809/809).
