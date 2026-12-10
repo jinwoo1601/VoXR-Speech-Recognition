@@ -51,3 +51,23 @@ The alternative is to hold every Commit whose winner took a pair. That brings th
 ## After the ruling
 
 The build goes on: it applies ruling 1, runs A14, A18 and A19, gets the independent review, runs the full check, writes the landing note, pushes the branch and opens the pull request.
+
+---
+
+# BLOCKED again, 2026-12-11 (local): the full check stopped on the host
+
+Rulings 1 and 2 above were given ("A10 wins, and count at minScore") and the build went on to the end. Pull request https://github.com/jinwoo1601/VoXR-Speech-Recognition/pull/227 is open, with head cd4810f. Every criterion but A20 is proven (landing.md).
+
+The full check on cd4810f (`py "Planning~/host-run/full_check.py" --base main`, log in `.scratch/cc/fullcheck.log`) stopped with host_run exit 3:
+
+- EditMode: 255/255, green, wall 50 s. Earlier runs took 23 s.
+- PlayMode: `not green — timeout 360s`. Earlier full runs on the same code took 146 s.
+- `stop: PlayMode Unity killed after timeout 360s; D:/Workspace/VoXR TestGround/Temp/UnityLockfile present — pre-run bytes in D:/Workspace/VoXR-Speech-Recognition/.scratch/host-lock/rest/`; `host status: unchanged`.
+
+After the stop, another Unity.exe (PID 26144, window "Opening project...") was running. This build did not start it. Its load fits the doubled EditMode time, and it may be what holds the TestGround `Temp/UnityLockfile`. The tree's `Tests~` is back in place and `git status` is clean.
+
+Exit 3 is a stop for the human, and recovery is the human's (the verification recipe, binding 1, step 5). The build changes nothing on the host.
+
+What would let it go on:
+- With no Unity on TestGround running, check or apply recipe step 5's recovery. Then say to re-run the full check. The build re-runs it on cd4810f, and on green it sends FINISHED for the open pull request.
+- If you would rather run the full check yourself, its green result on cd4810f is what A20 asks for.
