@@ -2,7 +2,7 @@
 slug: r5-recorder
 kind: feature
 route: feature
-status: taken r5-recorder
+status: open
 checked: 2026-12-10
 raised: 2026-12-10; the human in the main session, "start it"
 title: R5 human-core corpus: the recorder scene and manifest, ahead of the human's pilot (2 speakers x 16 phrases)
