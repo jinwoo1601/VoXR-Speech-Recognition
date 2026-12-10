@@ -11,7 +11,11 @@ This probe is for the Quest check, the human's A13. It arms the bridge's tap dur
 
 ## Steps
 
-1. **Point the host at a tree that has the tap.** The host `D:\Workspace\VoXR TestGround` must reference a checkout whose `Runtime/` holds this change: its `Runtime/Plugins/Android/arm64-v8a/libvosk-bridge.so` and the `InternalsVisibleTo` line in `Runtime/AssemblyInfo.cs`. Before the merge that is this tree. After the merge it is the main checkout at `main`.
+1. **Point the host at a tree that has the tap.** The host `D:\Workspace\VoXR TestGround` must reference a checkout whose `Runtime/` holds this change: its `Runtime/Plugins/Android/arm64-v8a/libvosk-bridge.so` and the `InternalsVisibleTo` line in `Runtime/AssemblyInfo.cs`. Before the merge, that is this tree. In the host's `Packages/manifest.json`, change
+   `"com.jinwoo1601.voxr": "file:D:/Workspace/VoXR-Speech-Recognition",`
+   to
+   `"com.jinwoo1601.voxr": "file:D:/Workspace/VoXR-Speech-Recognition/.claude/worktrees/r5-tap",`
+   with the Editor closed. After the merge, the main checkout at `main` has the tap and the line stays as it is.
 2. **Copy the probe in.** Copy `Planning~/features/r5-tap/probe/VoxrTapProbe/` to `D:\Workspace\VoXR TestGround\Assets\VoxrTapProbe\`, keeping the folder's name and its `Editor/` subfolder. Unity writes the `.meta` files on import. `Assets/StreamingAssets/vosk-model-small-en-us-0.15.zip` is already in the host. The probe's recogniser loads that model by its default path.
 3. **Build to device.** In the host's Editor, choose **VoXR > Testing > Build Tap Probe APK**. It writes `Assets/VoxrTapProbe/TapProbe.unity`, a scene with one GameObject holding a `VoxrSpeechRecogniser` and the probe. It sets Android, IL2CPP and ARM64, and writes `Builds/TapProbe.apk` as a development build. On success the Console prints `[TapProbeBuild] SUCCESS`, the application identifier, and the pull command. Headless, the same build is `-executeMethod VoxrTapProbeBuild.BuildAndroid`, which exits the Editor with the build's status.
 4. **Install and run.** With the Quest connected, run from `D:\Workspace\VoXR TestGround` in Git Bash:
@@ -37,4 +41,4 @@ This probe is for the Quest check, the human's A13. It arms the bridge's tap dur
 - `tapOverflowed` and `ringOverflowed` are both `false`.
 - `finals` holds what was said, which shows recognition ran during the tap.
 
-When the check is done, delete `Assets/VoxrTapProbe/` and `Builds/TapProbe.apk` from the host. Step 3 also leaves the host's active build target on Android, with the IL2CPP backend and ARM64, where it found them otherwise.
+When the check is done, delete `Assets/VoxrTapProbe/` and `Builds/TapProbe.apk` from the host, and set the manifest line from step 1 back to `file:D:/Workspace/VoXR-Speech-Recognition`. `host_run.py` refuses a host whose `file:` is not the hub. Step 3 also leaves the host's active build target on Android, with the IL2CPP backend and ARM64, where it found them otherwise.

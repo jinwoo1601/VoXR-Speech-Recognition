@@ -118,7 +118,7 @@ VOSK_BRIDGE_EXPORT int vosk_bridge_take_partial_timings(int64_t* out_off_ns, int
 // storage: nothing is allocated or freed.
 //
 // Threads: arm, disarm and drain are the consumer's, called by one thread at a
-// time, except that disarm may overlap a drain.
+// time, except that disarm may overlap a drain. destroy must not overlap a drain.
 
 // Discards undrained samples, clears both flags, then arms. Returns OK.
 VOSK_BRIDGE_EXPORT int  vosk_bridge_tap_arm(void);

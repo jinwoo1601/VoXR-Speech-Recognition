@@ -337,6 +337,20 @@ ordered_json RingOverflow() {
     return c.Done();
 }
 
+ordered_json DestroyAfterOverflow() {
+    Case c("lifecycle: destroy while running clears samples and both flags");
+    const std::vector<float> noise = Noise(1u << 20, 0x3du);
+    c.Check("start_push ok", vosk_bridge_start_push() == VOSK_BRIDGE_OK);
+    c.Check("arm ok", vosk_bridge_tap_arm() == VOSK_BRIDGE_OK);
+    c.Check("lapped through the producer call", LapTheRing(noise, true));
+    c.Check("push past the tap's capacity ok", Push(noise, 0, noise.size()));
+    c.Check("both flags set before destroy", Flags(1, 1, 1));
+    vosk_bridge_destroy();
+    c.Check("destroy disarms and clears both flags", Flags(0, 0, 0));
+    c.Check("destroy discards samples", DrainTap().empty());
+    return c.Done();
+}
+
 int Usage() {
     std::fprintf(stderr, "usage: tap-check --model <dir> --fixtures <dir>\n");
     return 2;
@@ -411,11 +425,7 @@ int main(int argc, char** argv) {
     cases.push_back(TapOverflow(capacity));
     cases.push_back(RingOverflow());
 
-    vosk_bridge_destroy();
-    ordered_json destroyed;
-    destroyed["name"] = "lifecycle: destroy leaves the tap disarmed and empty";
-    destroyed["pass"] = Flags(0, 0, 0) && DrainTap().empty();
-    cases.push_back(destroyed);
+    cases.push_back(DestroyAfterOverflow());
 
     size_t cases_passed = 0;
     for (const auto& c : cases)

@@ -4,7 +4,7 @@
        assemblies, so the probe reaches BridgeNative only through the Runtime's
        InternalsVisibleTo grant. Reference set and player defines mirror binding 3
        (Planning~/verification-recipe.md, SamplesCompile.csproj). Build with
-       dotnet build <csproj> -artifacts-path .scratch/tap-probe-compile -->
+       the command in ../README.md, which sets the artifacts path to .scratch/tap-probe-compile -->
 
   <PropertyGroup>
     <TargetFramework>netstandard2.1</TargetFramework>

@@ -15,8 +15,8 @@
 // gapless prefix of the armed span. Read the flags after the last drain.
 //
 // Producer: whoever writes the main ring (capture thread, or the push caller).
-// Consumer: one thread at a time calling Arm, Disarm and Drain; Arm must not
-// overlap a Drain, Disarm may.
+// Consumer: one thread at a time calling Arm, Disarm, Clear and Drain; Arm and
+// Clear must not overlap a Drain, Disarm may.
 class Tap {
 public:
     static constexpr uint32_t kCapacity = 1u << 18;
@@ -42,10 +42,7 @@ public:
 
     // Discards undrained samples, clears both flags, then arms.
     void Arm() {
-        Disarm();
-        buffer_.Reset();
-        tap_overflow_.store(false, std::memory_order_relaxed);
-        ring_overflow_.store(false, std::memory_order_relaxed);
+        Clear();
         armed_.store(true, std::memory_order_seq_cst);
     }
 
@@ -59,8 +56,10 @@ public:
 
     // Disarms and discards everything, flags included: destroy's state.
     void Clear() {
-        Arm();
         Disarm();
+        buffer_.Reset();
+        tap_overflow_.store(false, std::memory_order_relaxed);
+        ring_overflow_.store(false, std::memory_order_relaxed);
     }
 
     uint32_t Drain(float* out, uint32_t capacity) { return buffer_.Read(out, capacity); }
