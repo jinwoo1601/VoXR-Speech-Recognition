@@ -120,6 +120,7 @@ Each prompt has one of `text` (a phrase, shown as one line), `segments` (the spl
 
 It refuses the store, exits 2, names the file and writes nothing when:
 
+- `sessions/` holds anything but session folders, such as a WAV pulled flat beside them, or a WAV sits in a subfolder of a session folder;
 - a WAV in a session folder is not in that session's log, a logged WAV is missing, or a WAV is logged twice;
 - a take file's SHA-256 differs from its line in `sha256.txt`, a take file has no line there, or a line names a file not in the folder;
 - a WAV's sample count differs from its record's `samples`;

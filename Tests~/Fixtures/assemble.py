@@ -412,7 +412,11 @@ def read_session(folder, prompt_ids, prompts_sha):
             raise Refusal(log, f"line {n}: {r['file']} is logged twice")
         logged[r["file"]] = (n, r)
 
-    wavs = {p.name: p for p in sorted(folder.iterdir()) if p.is_file() and p.suffix.lower() == ".wav"}
+    found = [p for p in sorted(folder.rglob("*")) if p.is_file() and p.suffix.lower() == ".wav"]
+    for path in found:
+        if path.parent != folder:
+            raise Refusal(path, "a WAV in a subfolder of a session folder: takes sit at the folder's top level")
+    wavs = {p.name: p for p in found}
     for name, path in wavs.items():
         if name not in logged:
             raise Refusal(path, f"not in the session log {log.as_posix()}")
@@ -488,7 +492,10 @@ def read_reviews(path, takes_by_file):
 
 def read_store(root, prompts, prompts_sha):
     sessions = root / "sessions"
-    folders = sorted(p for p in sessions.iterdir() if p.is_dir()) if sessions.is_dir() else []
+    folders = sorted(sessions.iterdir()) if sessions.is_dir() else []
+    for entry in folders:
+        if not entry.is_dir():
+            raise Refusal(entry,"not a folder: sessions/ holds only session folders")
     if not folders:
         raise Refusal(sessions, "missing or empty: the store has no session folder")
     ids = {p.id for p in prompts}
@@ -643,7 +650,7 @@ def write_pin(path, regime, files):
         except (ValueError, AttributeError, TypeError):
             kept = False
         if kept:
-            return f"pin: {path.as_posix()}: regime and cases match; kept with its baseline"
+            return f"pin: {path.as_posix()}: regime and cases match; kept as is"
     path.write_bytes(dumps({**regime, "cases": [{"file": f} for f in files]}))
     return f"pin: {path.as_posix()}: written; run the harness baseline (--write-baseline) before a replay"
 
@@ -969,6 +976,26 @@ ALTERATIONS = (
     ("prompt-list hash differs", alter_prompts_hash),
 )
 
+
+def alter_stray(store):
+    path = store / "sessions" / "stray.wav"
+    shutil.copyfile(store / "sessions" / ALTERED_SESSION / ALTERED_FILE, path)
+    return path, "not a folder"
+
+
+def alter_nested(store):
+    path = store / "sessions" / ALTERED_SESSION / "nested" / ALTERED_FILE
+    path.parent.mkdir()
+    shutil.copyfile(store / "sessions" / ALTERED_SESSION / ALTERED_FILE, path)
+    return path, "in a subfolder of a session folder"
+
+
+# A WAV the session folders would not list: each refuses the store, naming the file it returns.
+MISPLACED = (
+    ("directly under sessions", alter_stray),
+    ("in a session subfolder", alter_nested),
+)
+
 CASE_KEYS = ("file", "category", "peak", "expectedIntent", "expectedSlots", "expectedTranscript", "description",
              "speech", "sealed", "speaker", "session", "condition", "take", "reviewed")
 
@@ -1024,14 +1051,21 @@ def self_check(store):
         results.append(ok)
         print(passed if ok else "FAIL " + failed)
 
-    for name, alter in ALTERATIONS:
-        copy = fresh_copy(store, "refuse-" + re.sub(r"\W+", "-", name))
+    def refuses(prefix, name, alter):
+        copy = fresh_copy(store, prefix + re.sub(r"\W+", "-", name))
         file, reason = alter(copy)
         code, output = run_cli(copy)
         named = f"refused: {file.as_posix()}: " in output and reason in output
-        check(code == 2 and named and not (copy / "corpus").exists(), f"ok refused: {name}",
-              f"refused: {name}: exit {code}, expected 2 naming {file.as_posix()} ({reason}), nothing written: "
-              f"{output.strip()}")
+        return (code == 2 and named and not (copy / "corpus").exists(),
+                f"{name}: exit {code}, expected 2 naming {file.as_posix()} ({reason}), nothing written: "
+                f"{output.strip()}")
+
+    for name, alter in ALTERATIONS:
+        ok, detail = refuses("refuse-", name, alter)
+        check(ok, f"ok refused: {name}", f"refused: {detail}")
+    misplaced = [refuses("layout-", name, alter) for name, alter in MISPLACED]
+    check(all(ok for ok, _ in misplaced), "ok layout: a WAV outside a session folder refuses the store, naming it",
+          "layout: " + "; ".join(detail for ok, detail in misplaced if not ok))
 
     base = fresh_copy(store, "unaltered")
     out = SELFCHECK / "unaltered" / "out"
