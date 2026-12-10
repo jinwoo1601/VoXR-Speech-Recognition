@@ -23,6 +23,9 @@
            flag check             its self-test, then the grammar file's known-value checks
            flag sweep             the start-index sweep behind the blocked/recovered figure
            flag doccheck          the issue #83 documentation pin
+           flag fuzz              random grammars and utterances, switch on against switch off
+                                  (cross-command-sound-alike; Fuzz.cs, staged only beside a
+                                  parser with the exact extraction)
            flag bench             time and allocation per Parse over the utterances on stdin,
                                   or metrics-check, truth-check, run (bench-fast-replay)
                                   or matched-check (bench-paced-mode)
