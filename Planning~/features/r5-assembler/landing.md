@@ -26,7 +26,8 @@
 - `bash Planning~/features/r5-assembler/prove.sh`, rerun by the lead on an emptied `.scratch/r5`: PASS A1-A12, exit 0. That includes the desktop harness's baseline and dump on the store's replay folder (exit 0) and the joined rig with and without `--evaluate`.
 - A13 was judged MET by an agent that did not write the work.
 - The independent review gave NOT PASS on one blocking finding, a WAV outside a session folder's top level being ignored. It was fixed, and the fix was re-reviewed.
-- The project's full check has not run: it drives Unity, and the human's standing Editor stop holds the build before it.
+- `main` was taken in (the cross-command-sound-alike merge) and prove.sh rerun on the merged tree: PASS A1-A12, DocCheck 66/66.
+- The project's full check, after the human lifted the Editor stop ("Yes"), on `0c8683c`: green, EditMode 255/255, PlayMode 934/934, host at rest; `meta_check.py`: PASS. The commit after it touches only this work's trail, landing note and write-up.
 
 **Look-list.** The bench truth-check's per-clip result on the test store: 26 ok, 5 FAIL of 31. Two of the FAILs are crafted. Three are on unaltered takes and sit just outside the -40 dBFS end rule.
 

@@ -12,3 +12,5 @@
 **What the full check will run on this diff.** Binding 1, the EditMode and PlayMode suites through `host_run.py`. No `NativeBridge~/` source, `Runtime/` or `Samples~/` file changed, so bindings 2 and 3 do not run. The diff changes no Unity-compiled code: `Tests~/Fixtures/` gains a Python script, a JSON file and a Markdown page. The rig under `Planning~/` is outside Unity.
 
 **To finish.** When the Editor is free, run the full check above on the pull request's head from this tree's root. If it is green, the human merges the pull request on GitHub. If it is red, the build goes on after the human's ruling, recorded in the trail as a `ruling` row.
+
+**Resolved 2026-12-10T23:46Z.** The human lifted the stop ("Yes"); the full check ran green on `0c8683c`. See the trail.
