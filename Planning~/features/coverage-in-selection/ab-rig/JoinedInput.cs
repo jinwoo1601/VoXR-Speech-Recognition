@@ -150,6 +150,11 @@ namespace AbRig
             "noiseFloorDbfs",
             "firstWord",
             "respell",
+            "speaker",
+            "session",
+            "condition",
+            "take",
+            "reviewed",
         };
 
         static readonly string[] PinKeys =
@@ -517,6 +522,10 @@ namespace AbRig
                 {
                     case "voice":
                         break;
+                    case "detector":
+                        if (p.Value.ValueKind != JsonValueKind.Object)
+                            throw new Stop(2, path + ": `detector` is not an object");
+                        break;
                     case "provenance":
                         if (p.Value.ValueKind != JsonValueKind.String)
                             throw new Stop(2, path + ": `provenance` is not a string");
@@ -656,6 +665,28 @@ namespace AbRig
                     {
                         if (p.Value.ValueKind != JsonValueKind.Number)
                             throw new Stop(2, named + ": key `" + p.Name + "` is not a number");
+                    }
+                    else if (p.Name == "speaker" || p.Name == "session" || p.Name == "condition")
+                    {
+                        if (p.Value.ValueKind != JsonValueKind.String)
+                            throw new Stop(2, named + ": key `" + p.Name + "` is not a string");
+                    }
+                    else if (p.Name == "take")
+                    {
+                        if (
+                            p.Value.ValueKind != JsonValueKind.Number
+                            || !p.Value.TryGetInt64(out long take)
+                            || take < 1
+                        )
+                            throw new Stop(2, named + ": key `take` is not an integer of 1 or more");
+                    }
+                    else if (p.Name == "reviewed")
+                    {
+                        if (
+                            p.Value.ValueKind != JsonValueKind.True
+                            && p.Value.ValueKind != JsonValueKind.False
+                        )
+                            throw new Stop(2, named + ": key `reviewed` is not a boolean");
                     }
                     else if (p.Name == "firstWord")
                     {

@@ -35,11 +35,12 @@ The last line writes the grammar the harness decodes with, a JSON array, for the
 
 ## 2. The corpus
 
-The clips are WAVs, 48 kHz mono 16-bit PCM. The manifest is one JSON object, and `Tests~/Fixtures/audio/manifest.json` is the example. Its top-level keys, all required:
+The clips are WAVs, 48 kHz mono 16-bit PCM. The manifest is one JSON object, and `Tests~/Fixtures/audio/manifest.json` is the example. Its top-level keys, all required but `detector`:
 
 - `voice`. A string naming the voice or speaker of the clips. The report prints it.
 - `provenance`. A string saying where the clips come from.
 - `cases`. An array with one entry per clip.
+- `detector`. An object naming the speech detector that set the `speech` spans, with its parameters. The R5 corpus manifest carries it (`Tests~/Fixtures/R5-STORE.md`).
 
 The reader refuses any other top-level key.
 
@@ -51,6 +52,7 @@ Each case has these keys:
 - `speech` (required). The spoken spans, `[{ "start": n, "end": n }]`, in samples, `end` being one past a span's last sample. Spans are in order and do not overlap: `0 <= start < end`, and each `start` is at or after the previous span's `end`.
 - `phrase` or `segments`. What is said: `phrase` a string, or `segments` an array of strings, one per span, for a clip with pauses. A clip with neither is a silent clip.
 - `category` and `description` (optional). A `pause-lead` category also needs `firstWord`.
+- `speaker`, `session` and `condition` (strings), `take` (an integer of 1 or more) and `reviewed` (a boolean), all optional. The R5 corpus manifest carries them on each case (`Tests~/Fixtures/R5-STORE.md`).
 - The other keys the demo manifest carries, all optional and accepted: `peak`, `expectedTranscript`, `layer`, `gapSeconds`, `silenceSeconds`, `leadSilenceSeconds`, `noiseFloorDbfs`, `sealed` and `respell`. The reader refuses any other key.
 
 Before it scores anything, the bench checks every case's `speech` against its WAV and refuses the run if one fails. A loud sample is one of magnitude 328 or more in 16-bit units, about -40 dBFS.
