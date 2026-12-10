@@ -1305,7 +1305,9 @@ namespace VoXR.Tests.Runtime
 
             var on = Build(Array.Empty<VoxrSlotDefinition>(), commands);
             Assert.AreEqual(EagerCommitVerdict.HoldExtendable, Verdict(on, "go two"));
-            Assert.AreEqual(EagerCommitVerdict.HoldExtendable, Verdict(on, "go to"));
+            // "go to" falls back as it stands (exactly, `go to base` wins), so it takes the
+            // switch-off verdict: cross-command-sound-alike A10, ruled over A7 on 2026-12-10.
+            Assert.AreEqual(EagerCommitVerdict.None, Verdict(on, "go to"));
 
             var off = Build(Array.Empty<VoxrSlotDefinition>(), commands, on: false);
             Assert.AreEqual(EagerCommitVerdict.Commit, Verdict(off, "go two"));
@@ -1344,7 +1346,9 @@ namespace VoXR.Tests.Runtime
 
             var on = Build(slots, commands);
             Assert.AreEqual(EagerCommitVerdict.HoldExtendable, Verdict(on, "call to"));
-            Assert.AreEqual(EagerCommitVerdict.HoldExtendable, Verdict(on, "call two"));
+            // "call two" falls back as it stands (exactly, `call {n} now` wins), so it takes the
+            // switch-off verdict: cross-command-sound-alike A10, ruled over A7 on 2026-12-10.
+            Assert.AreEqual(EagerCommitVerdict.None, Verdict(on, "call two"));
 
             Assert.AreEqual(EagerCommitVerdict.Commit, Verdict(Build(slots, commands, on: false), "call to"));
         }
