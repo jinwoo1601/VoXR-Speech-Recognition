@@ -33,7 +33,7 @@ static JNIEnv* AttachThread(JavaVM* jvm) {
     return nullptr;
 }
 
-int AudioCapture::Start(RingBuffer<float>* ring_buffer) {
+int AudioCapture::Start(TappedRing* ring_buffer) {
     if (running_.load(std::memory_order_acquire))
         return VOSK_BRIDGE_ERR_ALREADY_RUNNING;
 

@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="Common.props" />
+  <PropertyGroup>
+    <AssemblyName>Jinwoo1601.VoXR.TapProbe.Editor</AssemblyName>
+    <DefineConstants>$(DefineConstants);UNITY_EDITOR;UNITY_EDITOR_WIN</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="$(ProbeRoot)/Editor/*.cs" />
+    <Reference Include="$(UnityData)/Managed/UnityEngine/UnityEditor*.dll">
+      <Private>false</Private>
+    </Reference>
+    <ProjectReference Include="Runtime.csproj" />
+    <ProjectReference Include="TapProbe.csproj" />
+  </ItemGroup>
+</Project>

@@ -4,7 +4,7 @@
 #include <jni.h>
 #include <atomic>
 #include <thread>
-#include "ring_buffer.h"
+#include "tap.h"
 
 // Audio capture using Android's Java AudioRecord API via JNI.
 // Required on Meta Quest where AAudio input delivers silence.
@@ -14,7 +14,7 @@ public:
     ~AudioCapture() { Stop(); }
 
     // Start capturing audio into the given ring buffer.
-    int Start(RingBuffer<float>* ring_buffer);
+    int Start(TappedRing* ring_buffer);
 
     // Stop capturing and release the AudioRecord.
     void Stop();
@@ -26,7 +26,7 @@ private:
     void ReadLoop(JavaVM* jvm);
 
     jobject audio_record_ = nullptr;
-    RingBuffer<float>* ring_buffer_ = nullptr;
+    TappedRing* ring_buffer_ = nullptr;
     std::thread read_thread_;
     std::atomic<bool> running_{false};
     std::atomic<bool> error_occurred_{false};

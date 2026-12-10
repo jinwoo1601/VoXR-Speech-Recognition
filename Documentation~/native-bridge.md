@@ -67,7 +67,7 @@ How the Windows build holds together, and why:
 - **Release lives in the build preset**, because `cmake --build` on a Visual Studio tree builds Debug when no configuration is given.
 - **No argument Git Bash would rewrite.** Nothing passed to a Windows program starts with `/` (paths are `C:/…` or relative, and `/utf-8` reaches the compiler through `CMakeLists.txt`), so the command behaves the same with or without `MSYS_NO_PATHCONV`.
 - **The vendor is checked at configure time.** On Windows, configure fails naming the first missing file among `libvosk.lib`, `libvosk.dll`, and the three MinGW runtime DLLs (`libstdc++-6.dll`, `libgcc_s_seh-1.dll`, `libwinpthread-1.dll`) in `VOSK_LIB_DIR`; nothing else is searched, so no other `libvosk` can be linked in its place. On every platform the two AGC2 archives are hash-checked as well ([Audio Front End](#audio-front-end)).
-- **One run directory.** `vosk-bridge.dll`, `vosk-bridge-harness.exe`, `voxr-frontend.dll`, and `fe-probe.exe` land together in `build-windows/bin/`, and configure copies the four vendor DLLs beside them, so the loader takes them from the executable's directory before any `PATH` entry — Git for Windows puts its own `libgcc_s_seh-1.dll` on Git Bash's `PATH`.
+- **One run directory.** `vosk-bridge.dll`, `vosk-bridge-harness.exe`, `voxr-frontend.dll`, `fe-probe.exe` and `tap-check.exe` land together in `build-windows/bin/`, and configure copies the four vendor DLLs beside them, so the loader takes them from the executable's directory before any `PATH` entry — Git for Windows puts its own `libgcc_s_seh-1.dll` on Git Bash's `PATH`.
 - **`/utf-8` under MSVC**, so the sources' UTF-8 punctuation compiles the same whatever the host's code page.
 - **The GNU link flags** (`-Wl,--no-undefined -Wl,--strip-all -Wl,--exclude-libs,ALL`) apply only off MSVC, which rejects them.
 - **The pinned zip is hash-checked and extracted as-is.** The README checks `vosk-win64-0.3.45.zip`'s SHA-256 before extracting and stops on a mismatch; the version in the directory name makes a re-pin a visible preset edit.
@@ -152,9 +152,28 @@ The complete C ABI is declared in `NativeBridge~/src/vosk_bridge.h`. All symbols
 | `void vosk_bridge_get_result_position(int64_t* out_consumed, int64_t* out_origin)` | Position of the result `vosk_bridge_get_result` last returned: the session's input samples (pre-DSP 48 kHz) consumed when it was queued, and its word-time origin — the decoder samples fed since the recogniser was created (by `vosk_bridge_init` or `vosk_bridge_set_grammar`), counted at session start. Fills each non-null out-param; both are `0` before the first result. Out-params, so the transcript JSON stays VOSK's verbatim. **Exported but unused** — the managed layer never binds this symbol; the desktop harness reads it for its `--dump` output. |
 | `int64_t vosk_bridge_get_consumed(void)` | Input samples (pre-DSP 48 kHz) the recognition thread has consumed this session; zeroed at each start, held after `vosk_bridge_stop` until the next start. **Exported but unused** — the managed layer never binds this symbol; the desktop harness polls it under `--dump` to drain each case before stopping. |
 | `int vosk_bridge_get_frontend_stats(uint64_t* out_input_samples, uint64_t* out_output_samples, uint64_t* out_digest, float* out_gain_db, float* out_pre_rms, float* out_post_rms)` | The [front end's](#audio-front-end) stats as the recognition thread last published them (after every chunk, and at init, start, reset, and destroy): input samples consumed and int16 samples emitted since the last reset or stream start, the 64-bit FNV-1a digest of those samples, the applied gain in dB, and the last 10 ms frame's pre- and post-gain RMS. Fills each non-null out-param; returns `VOSK_BRIDGE_ERR_NOT_INITIALISED` before init. **Exported but unused** — the managed layer never binds this symbol; the desktop harness reads it for its per-fixture `frontEndSamples` and `frontEndDigest` pins and its front-end lifecycle check. |
+| `int vosk_bridge_tap_arm(void)` | **Internal** (the R5 recorder's tap, below). Discards undrained tap samples, clears both tap flags, then arms the tap. Returns `0`. |
+| `void vosk_bridge_tap_disarm(void)` | **Internal.** On return nothing more enters the tap; undrained samples and both flags stay. |
+| `int vosk_bridge_tap_drain(float* out, int capacity)` | **Internal.** Moves up to `capacity` tap samples, oldest first, into `out` and returns the count. Works armed or disarmed; `0` for a null `out` or `capacity <= 0`. |
+| `int vosk_bridge_tap_is_armed(void)` | **Internal.** `1` while the tap is armed. |
+| `int vosk_bridge_tap_overflowed(void)` | **Internal.** `1` once the tap's own buffer filled undrained during this arm. Sticky until the next arm. |
+| `int vosk_bridge_tap_ring_overflowed(void)` | **Internal.** `1` once the ring buffer lapped its reader while the tap was armed. Sticky until the next arm. |
 | `int vosk_bridge_is_running()` | Session state. Process-wide, not per-instance. |
 | `int vosk_bridge_is_initialised()` | Model/pipeline state. Process-wide, not per-instance. |
 | `int vosk_bridge_get_error(char* buf, int buf_size)` | Copies the last error message into `buf` and returns the number of bytes written. |
+
+### The recorder's tap (internal)
+
+The six `vosk_bridge_tap_*` exports are internal, for the R5 recorder ([adr-0016](../Planning~/design-docs/r5-recorder/decisions/adr-0016-native-tap.md)), and are not public API. `BridgeNative` binds them `internal`, and no public type calls them. Every consumer's `.so` carries the tap, dormant.
+
+- **Where it sits.** Every producer writes the ring buffer through one call (`TappedRing::Write`, `tap.h`): the AudioRecord capture thread, `vosk_bridge_push_audio`, and the desktop test seam. That call also offers the chunk to the tap, so the tap copies exactly the pre-DSP 48 kHz mono float audio recognition reads, captured or pushed.
+- **Dormant unless armed.** Disarmed, the tap costs one relaxed flag load per chunk and copies nothing. Armed, it copies on the producer thread without a lock, an allocation or a blocking call. Its buffer holds 262144 samples (about 5.5 s), so the consumer drains it often.
+- **Two sticky flags, read after the last drain.** `tap_overflowed` means the tap filled undrained. It then takes nothing more until the next arm, so what drains is always a gapless prefix of the armed span. `ring_overflowed` means the ring buffer lapped its reader while armed, so recognition lost audio the tap still holds. It is independent of the ring-overflow error result the recognition thread queues, which clears the ring's own flag. The next arm clears both flags. A take with either flag set is invalid.
+- **Lifecycle.** The tap does not follow the bridge's lifecycle. Arm works in any state, before `vosk_bridge_init` included. `init`, `start`, `start_push`, `stop` and `reset` leave the armed state, the flags and the undrained samples as they were. `vosk_bridge_destroy`, initialised or not, disarms the tap and discards its samples and flags. The tap is static storage, so nothing is allocated or freed.
+- **Threads.** Arm, disarm and drain belong to one consumer thread at a time. Disarm may overlap a drain, and on return no producer is still writing.
+- **Not on the Editor path.** The Windows Editor never loads `libvosk-bridge` (see [Desktop Build & Windows Harness](#desktop-build--windows-harness)), so the Editor has no tap.
+
+The desktop build alone (`VOSK_BRIDGE_BUILD_HARNESS`, which defines `VOSK_BRIDGE_TEST_SEAMS`) also exports `vosk_bridge_test_write_unpaced`. It writes through the capture backends' producer call, so a test can drive a real ring overflow in push mode. The Android `.so` does not export it. The tap's desktop check is `tap-check` (`harness/tap_check.cpp`, built beside the harness into `build-windows/bin/`). Run from `NativeBridge~/`, `./build-windows/bin/tap-check.exe --model vendor/overlaid/continuous-default --fixtures "../Tests~/Fixtures/audio/tts"` pushes every fixture with the tap armed and a second thread draining, then runs the dormant, partial-window, overflow and lifecycle cases. It prints a JSON report and exits `0` only when all of them pass.
 
 ---
 
@@ -165,21 +184,22 @@ The native source is in `NativeBridge~/` (excluded from Unity import by the `~` 
 | File | Description |
 |------|-------------|
 | `vosk_bridge.h` | The C ABI — exported `vosk_bridge_*` entry points and the `VoskBridgeError` codes (see above). |
-| `vosk_bridge.cpp` | Main bridge: capture/push session lifecycle, the ring-buffer reads into the front end and its `BeginStream`/`Reset` calls, the published front-end stats snapshot, the input-level RMS, the sample counters behind result positions, and the VOSK recognition thread. Feeds the front end's int16 samples to VOSK on a dedicated native thread. |
+| `vosk_bridge.cpp` | Main bridge: capture/push session lifecycle, the tap exports, the ring-buffer reads into the front end and its `BeginStream`/`Reset` calls, the published front-end stats snapshot, the input-level RMS, the sample counters behind result positions, and the VOSK recognition thread. Feeds the front end's int16 samples to VOSK on a dedicated native thread. |
 | `frontend/front_end.h`, `frontend/front_end.cpp` | `voxr::FrontEnd`: frame buffering, the AGC2 chain per 10 ms frame, the clamped int16 conversion, stats and digest, `BeginStream` and `Reset`. |
 | `frontend/decimator.h`, `frontend/decimator.cpp` | `voxr::Decimator`: the 48 kHz -> 16 kHz FIR low pass evaluated at every third input over a mirrored history. |
 | `frontend/decimator_taps.h` | The generated 219-tap table and its design parameters. Written by `tools/design_decimator.py`; regenerate, do not edit. |
 | `frontend/voxr_frontend.h`, `frontend/voxr_frontend.cpp` | The front end's C ABI (`voxr_fe_*`), built only into the Windows `voxr-frontend.dll`. |
 | `cmake/webrtc_agc2.cmake` | Checks and extracts the pinned `webrtc-audio-processing` and abseil archives and builds the AGC2 subset (`webrtc_agc2`). |
 | `tools/design_decimator.py` | Designs the decimator's Kaiser low pass and writes `decimator_taps.h` (`--design f1` is the default). |
-| `ring_buffer.h` | Lock-free single-producer/single-consumer ring buffer between the audio producer (capture callback or pushed audio) and the recognition thread. |
+| `ring_buffer.h` | Lock-free single-producer/single-consumer ring buffer between the audio producer (capture callback or pushed audio) and the recognition thread. `Write` reports whether it lapped the reader. |
+| `tap.h` | The recorder's internal [tap](#the-recorders-tap-internal) (`Tap`), and `TappedRing`, the ring buffer and the tap behind the one producer call every capture backend and push use. |
 | `result_queue.h` | Mutex-guarded transcript queue: the recognition thread pushes, C# pops once per frame. Each entry carries its session position — input samples consumed when it was queued, and the word-time origin — read back through `vosk_bridge_get_result_position`. |
 | `logging.h` | `LOGI`/`LOGE` macros — `android/log` on Android, `stderr` on desktop. |
 | `audio_capture.h` | Backend-neutral include — forwards to the backend selected by `VOSK_BRIDGE_CAPTURE`. |
 | `audio_capture_audiorecord.cpp` | Java `AudioRecord` JNI backend. Active capture implementation on Android. Routes to the headset microphone on Quest devices via the `VOICE_RECOGNITION` audio source. |
 | `audio_capture_stub.cpp` | No-op backend for desktop builds: `Start` succeeds without producing samples, so capture-mode calls are safe on platforms without a capture path. |
 | `audio_capture_aaudio.cpp` | AAudio backend. Retained for reference but **not compiled** in the current build. |
-| `harness/` | Desktop WAV→transcript regression harness (see above), and `fe-probe`, the front end's measurement tool ([Build](#build)). Never ships — `NativeBridge~/` is stripped from the published package. |
+| `harness/` | Desktop WAV→transcript regression harness (see above), `fe-probe`, the front end's measurement tool ([Build](#build)), and `tap-check`, the tap's push-mode check ([the tap](#the-recorders-tap-internal)). Never ships — `NativeBridge~/` is stripped from the published package. |
 
 ---
 

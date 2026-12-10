@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="Common.props" />
+  <PropertyGroup>
+    <AssemblyName>Jinwoo1601.VoXR.TapProbe</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="$(ProbeRoot)/*.cs" />
+    <ProjectReference Include="Runtime.csproj" />
+  </ItemGroup>
+</Project>

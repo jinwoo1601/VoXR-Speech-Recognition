@@ -1,6 +1,6 @@
 #include "vosk_bridge.h"
 #include "vosk_api.h"
-#include "ring_buffer.h"
+#include "tap.h"
 #include "front_end.h"
 #include <memory>
 #include "result_queue.h"
@@ -27,7 +27,7 @@ static VoskModel*       g_model       = nullptr;
 static VoskRecognizer*  g_recognizer  = nullptr;
 static float            g_sample_rate = 16000.0f;
 
-static RingBuffer<float> g_ring_buffer;
+static TappedRing        g_audio_in;
 static ResultQueue       g_result_queue;
 static AudioCapture      g_audio_capture;
 static std::unique_ptr<voxr::FrontEnd> g_frontend;
@@ -84,7 +84,7 @@ static constexpr uint32_t kReadChunkSize = 4096;       // 48 kHz samples per rea
 static constexpr uint32_t kInt16Capacity = kReadChunkSize / voxr::Decimator::kFactor + voxr::FrontEnd::kFrameSamples;
 
 static void reset_pipeline() {
-    g_ring_buffer.Reset();
+    g_audio_in.ring.Reset();
     g_result_queue.Clear();
     g_last_partial.clear();
     g_partial_seen = false;
@@ -193,7 +193,7 @@ static void recognition_loop() {
             break;
         }
 
-        uint32_t read_count = g_ring_buffer.Read(read_buf, kReadChunkSize);
+        uint32_t read_count = g_audio_in.ring.Read(read_buf, kReadChunkSize);
 
         if (read_count == 0) {
             std::this_thread::sleep_for(std::chrono::milliseconds(10));
@@ -244,7 +244,7 @@ static void recognition_loop() {
             }
         }
 
-        if (g_ring_buffer.CheckOverflow()) {
+        if (g_audio_in.ring.CheckOverflow()) {
             g_result_queue.Push(
                 std::string("{\"error\": \"ring buffer overflow\", \"code\": ")
                     + std::to_string(VOSK_BRIDGE_ERR_RING_BUFFER_OVERFLOW) + "}",
@@ -283,7 +283,7 @@ static int start_internal(bool start_capture) {
     g_push_mode.store(!start_capture, std::memory_order_release);
 
     if (start_capture) {
-        int audio_result = g_audio_capture.Start(&g_ring_buffer);
+        int audio_result = g_audio_capture.Start(&g_audio_in);
         if (audio_result != VOSK_BRIDGE_OK) {
             g_last_error = "Failed to start audio capture";
             g_push_mode.store(false, std::memory_order_release);
@@ -360,6 +360,8 @@ int vosk_bridge_init(const char* model_path, float sample_rate,
 }
 
 void vosk_bridge_destroy() {
+    g_audio_in.tap.Clear();
+
     if (!g_initialised.load(std::memory_order_acquire))
         return;
 
@@ -456,12 +458,51 @@ int vosk_bridge_push_audio(const float* samples, uint32_t count) {
     // write tells the caller to drain and retry (capture backends instead
     // overwrite oldest and flag overflow). Writing up to capacity exactly
     // is safe — the overflow checks use strict '>'.
-    uint32_t free_space = RingBuffer<float>::kCapacity - g_ring_buffer.Available();
+    uint32_t free_space = RingBuffer<float>::kCapacity - g_audio_in.ring.Available();
     uint32_t to_write = std::min(count, free_space);
     if (to_write > 0)
-        g_ring_buffer.Write(samples, to_write);
+        g_audio_in.Write(samples, to_write);
     return static_cast<int>(to_write);
 }
+
+int vosk_bridge_tap_arm(void) {
+    g_audio_in.tap.Arm();
+    return VOSK_BRIDGE_OK;
+}
+
+void vosk_bridge_tap_disarm(void) {
+    g_audio_in.tap.Disarm();
+}
+
+int vosk_bridge_tap_drain(float* out, int capacity) {
+    if (!out || capacity <= 0)
+        return 0;
+    return static_cast<int>(g_audio_in.tap.Drain(out, static_cast<uint32_t>(capacity)));
+}
+
+int vosk_bridge_tap_is_armed(void) {
+    return g_audio_in.tap.Armed() ? 1 : 0;
+}
+
+int vosk_bridge_tap_overflowed(void) {
+    return g_audio_in.tap.TapOverflowed() ? 1 : 0;
+}
+
+int vosk_bridge_tap_ring_overflowed(void) {
+    return g_audio_in.tap.RingOverflowed() ? 1 : 0;
+}
+
+#if defined(VOSK_BRIDGE_TEST_SEAMS)
+int vosk_bridge_test_write_unpaced(const float* samples, uint32_t count) {
+    if (!g_running.load(std::memory_order_acquire) ||
+        !g_push_mode.load(std::memory_order_acquire))
+        return -VOSK_BRIDGE_ERR_NOT_RUNNING;
+    if (!samples || count > RingBuffer<float>::kCapacity)
+        return 0;
+    g_audio_in.Write(samples, count);
+    return static_cast<int>(count);
+}
+#endif
 
 float vosk_bridge_get_input_level() {
     return g_input_level.load(std::memory_order_relaxed);

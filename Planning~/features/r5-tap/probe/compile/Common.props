@@ -1,0 +1,51 @@
+<Project>
+
+  <!-- Out-of-band compile of the r5-tap device probe as Unity builds it: three
+       assemblies, so the probe reaches BridgeNative only through the Runtime's
+       InternalsVisibleTo grant. Reference set and player defines mirror binding 3
+       (Planning~/verification-recipe.md, SamplesCompile.csproj). Build with
+       dotnet build <csproj> -artifacts-path .scratch/tap-probe-compile -->
+
+  <PropertyGroup>
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <LangVersion>9.0</LangVersion>
+    <OutputType>Library</OutputType>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <EnableDefaultItems>false</EnableDefaultItems>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <NoStdLib>true</NoStdLib>
+    <NoStandardLibraries>true</NoStandardLibraries>
+    <DisableImplicitFrameworkReferences>true</DisableImplicitFrameworkReferences>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <ProduceReferenceAssembly>false</ProduceReferenceAssembly>
+    <MSBuildWarningsAsMessages>MSB3245;MSB3277</MSBuildWarningsAsMessages>
+    <NoWarn>0169;0414;0649;CS1701;CS1702</NoWarn>
+  </PropertyGroup>
+
+  <PropertyGroup>
+    <UnityData>C:/Program Files/Unity/Hub/Editor/6000.4.7f1/Editor/Data</UnityData>
+    <PkgRoot>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)../../../../..'))</PkgRoot>
+    <ProbeRoot>$(MSBuildThisFileDirectory)../VoxrTapProbe</ProbeRoot>
+    <HostAsm>D:/Workspace/VoXR TestGround/Library/ScriptAssemblies</HostAsm>
+    <DefineConstants>UNITY_6000_4_7;UNITY_6000_4;UNITY_6000;UNITY_5_3_OR_NEWER;UNITY_5_4_OR_NEWER;UNITY_5_5_OR_NEWER;UNITY_5_6_OR_NEWER;UNITY_2017_1_OR_NEWER;UNITY_2017_2_OR_NEWER;UNITY_2017_3_OR_NEWER;UNITY_2017_4_OR_NEWER;UNITY_2018_1_OR_NEWER;UNITY_2018_2_OR_NEWER;UNITY_2018_3_OR_NEWER;UNITY_2018_4_OR_NEWER;UNITY_2019_1_OR_NEWER;UNITY_2019_2_OR_NEWER;UNITY_2019_3_OR_NEWER;UNITY_2019_4_OR_NEWER;UNITY_2020_1_OR_NEWER;UNITY_2020_2_OR_NEWER;UNITY_2020_3_OR_NEWER;UNITY_2021_1_OR_NEWER;UNITY_2021_2_OR_NEWER;UNITY_2021_3_OR_NEWER;UNITY_2022_1_OR_NEWER;UNITY_2022_2_OR_NEWER;UNITY_2022_3_OR_NEWER;UNITY_2023_1_OR_NEWER;UNITY_2023_2_OR_NEWER;UNITY_2023_3_OR_NEWER;UNITY_6000_0_OR_NEWER;UNITY_6000_1_OR_NEWER;UNITY_6000_2_OR_NEWER;UNITY_6000_3_OR_NEWER;UNITY_6000_4_OR_NEWER;PLATFORM_ANDROID;UNITY_ANDROID;UNITY_ANDROID_API;ENABLE_INPUT_SYSTEM;ENABLE_AUDIO;ENABLE_MICROPHONE;ENABLE_VR;ENABLE_UNITYEVENTS;ENABLE_PROFILER;ENABLE_MONO;NET_STANDARD_2_0;NET_STANDARD;NET_STANDARD_2_1;NETSTANDARD;NETSTANDARD2_1;DEBUG;TRACE;UNITY_ASSERTIONS;CSHARP_7_OR_LATER;CSHARP_7_3_OR_NEWER</DefineConstants>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Reference Include="$(UnityData)/NetStandard/ref/2.1.0/netstandard.dll">
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="$(UnityData)/Managed/UnityEngine/*.dll"
+               Exclude="$(UnityData)/Managed/UnityEngine/UnityEditor*.dll">
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="$(HostAsm)/UnityEngine.UI.dll">
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="$(HostAsm)/Unity.InputSystem.dll">
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+
+</Project>

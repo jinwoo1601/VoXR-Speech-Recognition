@@ -63,6 +63,28 @@ namespace VoXR.Native
         [Preserve]
         internal static extern float vosk_bridge_get_input_level();
 
+        // The R5 recorder's tap (adr-0016), Android only: a dormant copy of the
+        // pre-DSP 48 kHz mono audio entering the bridge. Contract, lifecycle and
+        // threading are in NativeBridge~/src/vosk_bridge.h. Arm returns OK; drain
+        // returns samples copied; the rest return 0 or 1.
+        [DllImport(LibraryName)] [Preserve]
+        internal static extern int vosk_bridge_tap_arm();
+
+        [DllImport(LibraryName)] [Preserve]
+        internal static extern void vosk_bridge_tap_disarm();
+
+        [DllImport(LibraryName)] [Preserve]
+        internal static extern int vosk_bridge_tap_drain(float[] buffer, int capacity);
+
+        [DllImport(LibraryName)] [Preserve]
+        internal static extern int vosk_bridge_tap_is_armed();
+
+        [DllImport(LibraryName)] [Preserve]
+        internal static extern int vosk_bridge_tap_overflowed();
+
+        [DllImport(LibraryName)] [Preserve]
+        internal static extern int vosk_bridge_tap_ring_overflowed();
+
         // The returned span wraps native memory owned by the bridge (g_current_result.json
         // for Android, libvosk's internal result buffer in the Editor). That memory is
         // valid until the next vosk_bridge_get_result / vosk_recognizer_*_result call.

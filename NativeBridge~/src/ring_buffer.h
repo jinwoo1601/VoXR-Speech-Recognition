@@ -19,11 +19,11 @@ class RingBuffer {
 public:
     RingBuffer() : write_pos_(0), read_pos_(0), overflow_(false) {}
 
-    // Producer: write samples into the buffer.
-    // Returns the number of samples actually written (always count).
+    // Producer: write count (<= Size) samples into the buffer.
+    // Returns true when this write lapped the reader.
     // On overflow the producer overwrites oldest data without touching
     // read_pos_ — the consumer detects the lap and skips forward.
-    uint32_t Write(const T* data, uint32_t count) {
+    bool Write(const T* data, uint32_t count) {
         uint32_t w = write_pos_.load(std::memory_order_relaxed);
 
         // Write samples with wrap-around (may overwrite unread data)
@@ -38,10 +38,11 @@ public:
 
         // Check if we lapped the reader
         uint32_t r = read_pos_.load(std::memory_order_acquire);
-        if ((w + count) - r > Size)
+        const bool lapped = (w + count) - r > Size;
+        if (lapped)
             overflow_.store(true, std::memory_order_release);
 
-        return count;
+        return lapped;
     }
 
     // Consumer: read up to max_count samples from the buffer.
@@ -77,10 +78,12 @@ public:
     // Total capacity in samples (for producers that pace instead of overwrite).
     static constexpr uint32_t kCapacity = Size;
 
-    // Number of samples available for reading.
+    // Number of samples available for reading. Producers that pace call it to
+    // find free space; the acquire on read_pos_ orders the consumer's copy-out
+    // before the producer's overwrite.
     uint32_t Available() const {
         uint32_t w = write_pos_.load(std::memory_order_acquire);
-        uint32_t r = read_pos_.load(std::memory_order_relaxed);
+        uint32_t r = read_pos_.load(std::memory_order_acquire);
         return w - r;
     }
 
