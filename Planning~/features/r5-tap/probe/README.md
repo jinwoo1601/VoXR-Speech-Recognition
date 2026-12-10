@@ -41,4 +41,4 @@ This probe is for the Quest check, the human's A13. It arms the bridge's tap dur
 - `tapOverflowed` and `ringOverflowed` are both `false`.
 - `finals` holds what was said, which shows recognition ran during the tap.
 
-When the check is done, delete `Assets/VoxrTapProbe/` and `Builds/TapProbe.apk` from the host, and set the manifest line from step 1 back to `file:D:/Workspace/VoXR-Speech-Recognition`. `host_run.py` refuses a host whose `file:` is not the hub. Step 3 also leaves the host's active build target on Android, with the IL2CPP backend and ARM64, where it found them otherwise.
+When the check is done, delete `Assets/VoxrTapProbe/` and `Builds/TapProbe.apk` from the host, and set the manifest line from step 1 back to `file:D:/Workspace/VoXR-Speech-Recognition`. Then open the host in the Editor once, so Unity rewrites `Packages/packages-lock.json` to the hub's path too. `host_run.py` refuses a host whose manifest or lock file does not name the hub. Step 3 also leaves the host's active build target on Android, with the IL2CPP backend and ARM64, where it found them otherwise.

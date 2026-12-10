@@ -106,7 +106,7 @@ VOSK_BRIDGE_EXPORT int vosk_bridge_take_partial_timings(int64_t* out_off_ns, int
 // Two sticky flags, each cleared only by the next arm. tap_overflowed: the tap
 // filled undrained, so it took nothing more and what drains is a gapless prefix
 // of the armed span. ring_overflowed: the ring buffer lapped its reader while
-// armed, so recognition lost audio the tap holds; it is independent of the
+// armed, so recognition skipped audio near or inside the take; it is independent of the
 // ring-overflow error result the recognition thread queues. Read both after
 // the last drain. A take with either flag set is invalid.
 //
