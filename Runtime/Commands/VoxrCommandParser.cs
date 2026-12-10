@@ -5876,12 +5876,37 @@ namespace VoXR.Commands
             return EagerCommitVerdict.Commit;
         }
 
-        // The exact side's coverage tables are already built for these tokens by its count.
+        // The exact side's coverage tables are already built for these tokens by its count. The
+        // word-level test also holds a pattern the buffer is still too short to admit: "two" may
+        // begin `{squad} move` before "alpha move" arrives.
         bool ExactCanStartWithin(string[] tokens, int startIdx, int endIdx)
         {
             for (int i = startIdx; i < endIdx; i++)
             {
-                if (_soundAlikes.IsHeard(tokens[i]) && _exact.IsAdmissibleStart(tokens, i))
+                if (
+                    _soundAlikes.IsHeard(tokens[i])
+                    && (_exact.CanBeginPatternOn(tokens[i]) || _exact.IsAdmissibleStart(tokens, i))
+                )
+                    return true;
+            }
+            return false;
+        }
+
+        // Whether some pattern can begin on this word however many words follow it: a start
+        // literal, a digit word where a number slot can start, or the first word of a value or
+        // alias of a slot that can start. Digits are read exactly; only the exact side asks.
+        bool CanBeginPatternOn(string word)
+        {
+            if (_startLiterals.Contains(word))
+                return true;
+            for (int s = 0; s < _startSlots.Length; s++)
+            {
+                int slotIdx = _startSlots[s];
+                if (
+                    _slots[slotIdx].Type == VoxrSlotType.NumberSequence
+                        ? VoxrNumberParser.DigitVocabulary.Contains(word)
+                        : _slotLookups[slotIdx].ContainsKey(word)
+                )
                     return true;
             }
             return false;

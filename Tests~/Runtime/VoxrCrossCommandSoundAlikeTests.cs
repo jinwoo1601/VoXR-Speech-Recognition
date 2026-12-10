@@ -1,5 +1,5 @@
 // ============================================================================
-// Purpose:  Tests for the cross-command sound-alike fallback (cross-command-sound-alike requirements A1-A7, A10)
+// Purpose:  Tests for the cross-command sound-alike fallback (cross-command-sound-alike requirements A1-A7, A10, A11)
 // Layer:    Tests.Runtime
 // Owns:     VoxrCrossCommandSoundAlikeTests, VoxrCrossCommandSoundAlikeRecogniserTests (public classes)
 // Depends:  VoxrCommandParser, VoxrCommandRecogniser, VoxrSoundAlikeOptions
@@ -254,19 +254,22 @@ namespace VoXR.Tests.Runtime
         [Test]
         public void A4_EqualCountsWithDifferentValues_KeepTheValuesThroughPairs()
         {
+            var slots = new[] { VoxrSlotDefinition.NumberSequence("heading", minWords: 1, maxWords: 3) };
             var commands = new[]
             {
-                Cmd("set_heading", P("set", "heading", "{heading}", "now")),
+                Cmd("set_heading", P("set", "heading", "{heading}")),
                 Cmd("mode_weapons", P("switch", "to", "weapons")),
             };
-            var parser = Build(Shape1Slots(1), commands);
-            var switchedOff = Build(Shape1Slots(1), commands, on: false).Parse("set heading one to five now");
+            var parser = Build(slots, commands);
+            var switchedOff = Build(slots, commands, on: false).Parse("set heading one to five");
 
-            var results = parser.Parse("set heading one to five now");
+            var results = parser.Parse("set heading one to five");
 
+            Assert.IsTrue(Fires(switchedOff, "set_heading", commands), "the exact extraction returns it at the gate");
             Assert.AreEqual(1, switchedOff.Length);
             Assert.AreEqual("one", switchedOff[0].Command.GetSlot("heading"), "read exactly");
             Assert.IsNull(parser.LastSoundAlikeFallback);
+            Assert.IsTrue(Fires(results, "set_heading", commands));
             Assert.AreEqual(1, results.Length);
             Assert.AreEqual("one two five", results[0].Command.GetSlot("heading"));
         }
@@ -353,6 +356,49 @@ namespace VoXR.Tests.Runtime
                 "a buffer that does not fall back commits"
             );
         }
+
+        // ---------- A11: the hold covers a pattern a slot leads ----------
+
+        static VoxrSlotDefinition[] SquadSlots() =>
+            new[] { new VoxrSlotDefinition("squad", new[] { "two alpha", "bravo" }) };
+
+        static VoxrCommandDefinition[] SquadCommands() =>
+            new[] { Cmd("go_to", P("go", "to")), Cmd("squad_move", P("{squad}", "move")) };
+
+        [Test]
+        public void A11_APairTakenWordThatBeginsAMultiWordSlotValue_DoesNotCommit()
+        {
+            var commands = SquadCommands();
+            var parser = Build(SquadSlots(), commands);
+
+            Assert.AreNotEqual(EagerCommitVerdict.Commit, Verdict(parser, "go two"));
+            Assert.AreEqual(EagerCommitVerdict.Commit, Verdict(parser, "go to"), "with no pair taken it commits");
+            var whole = parser.Parse("go two alpha move");
+            Assert.IsTrue(Fires(whole, "squad_move", commands), "the next words complete squad move");
+            Assert.AreEqual("two alpha", Result(whole, "squad_move").Value.GetSlot("squad"));
+        }
+
+        [Test]
+        public void A11_APairTakenDigitBeforeANumberSlotTwoWide_DoesNotCommit()
+        {
+            var slots = new[] { VoxrSlotDefinition.NumberSequence("n", minWords: 2, maxWords: 2) };
+            var commands = new[] { Cmd("go_to", P("go", "to")), Cmd("n_ahead", P("{n}", "ahead")) };
+            var parser = Build(slots, commands);
+
+            Assert.AreNotEqual(EagerCommitVerdict.Commit, Verdict(parser, "go two"));
+            var whole = parser.Parse("go two five ahead");
+            Assert.IsTrue(Fires(whole, "n_ahead", commands), "the next words complete n ahead");
+            Assert.AreEqual("two five", Result(whole, "n_ahead").Value.GetSlot("n"));
+        }
+
+        [Test]
+        public void A11_APairTakenDigitBeforeANumberSlotOneToTwoWide_DoesNotCommit()
+        {
+            var slots = new[] { VoxrSlotDefinition.NumberSequence("n", minWords: 1, maxWords: 2) };
+            var commands = new[] { Cmd("go_to", P("go", "to")), Cmd("n_ahead", P("{n}", "ahead")) };
+
+            Assert.AreEqual(EagerCommitVerdict.None, Verdict(Build(slots, commands), "go two"));
+        }
     }
 
     // Through the recogniser: debounce (A3) and eager flush (A10).
@@ -417,6 +463,28 @@ namespace VoXR.Tests.Runtime
 
             Assert.AreEqual(1, _fired.Count);
             Assert.AreEqual("to_base_now", _fired[0].Intent);
+        }
+
+        [Test]
+        public void A11_ASlotLedPattern_WordsArrivingInTwoResults_FireSquadMoveAndNotGoTo()
+        {
+            _recogniser.Configure(
+                new[] { new VoxrSlotDefinition("squad", new[] { "two alpha", "bravo" }) },
+                new[] { Cmd("go_to", "go", "to"), Cmd("squad_move", "{squad}", "move") }
+            );
+            _recogniser.BufferWindow = 1.5f;
+            _recogniser.CommandCooldown = 0f;
+            _recogniser.EagerFlushOnCompleteMatch = true;
+
+            _recogniser.InjectText("go two");
+            Assert.AreEqual(0, _fired.Count, "go to is not committed early");
+
+            _recogniser.InjectText("alpha move");
+            _recogniser.FlushPendingBuffer();
+
+            Assert.AreEqual(1, _fired.Count);
+            Assert.AreEqual("squad_move", _fired[0].Intent);
+            Assert.AreEqual("two alpha", _fired[0].GetSlot("squad"));
         }
     }
 }
