@@ -1,8 +1,8 @@
 ---
 type: system
 topic: r5-recorder
-status: draft
-locked: "<set at G1: the date and the human's word, quoted>"
+status: locked
+locked: '2026-12-10, the human: "lock it"'
 updated: 2026-12-10
 sources:
   - Planning~/research/2026-09-05-next-level/03-critique-and-ranking.md:179 (the R5 row) and :230 (item 5, the cheapest experiment)
@@ -132,4 +132,12 @@ The pilot's 32 takes (2 × 16, quiet), replayable through the harness, the bench
 - The device build, the on-device tap check and the sessions. Owner: the human (hold-list).
 - The stop before any Unity Editor step. Standing, from the G0 words: "start it. tell it to stop right before it needs unity editor open, since i am working on another project which has the editor open".
 - Forks: adr-0015, adr-0016, adr-0017 and adr-0018, all accepted 2026-12-10.
-- Design status: draft, awaiting G1.
+- Design status: locked at G1 on 2026-12-10, the human: "lock it".
+
+## Backlog
+
+| Name | Scope | Kind | Depends on |
+|---|---|---|---|
+| `r5-tap` | The dormant internal tap at the ring buffer's producer side (adr-0016): its internal exports and managed binding, the tap and ring overflow flags, and a push-mode desktop test that the tap's output equals the pushed input byte for byte; the arm64 .so rebuild, with the on-device check on the hold-list. | development | none |
+| `r5-assembler` | The prompt-list format with the pilot's 16 prompts; the desktop assembler: file and hash checks, chosen takes, the pinned detector and its review flags (adr-0018), and the corpus manifest with the speaker, session, condition and take keys; the joined rig's key set grown by those four; the device-to-desktop agreement report. | development | none |
+| `r5-recorder-scene` | The on-device recorder scene and its take log, in a folder Unity does not import, copied into the host for a device build: enrollment and liveness, the seeded order, takes with lead and tail, the fixed retake reasons, the hidden live decode, the three conditions, and the seeded speaker-split list. The device build, the on-device check and the sessions are the human's. | development | `r5-tap`, `r5-assembler` |

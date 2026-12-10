@@ -7,3 +7,4 @@
 | 2026-12-10T11:04Z | design | the pilot is 2 speakers x the 16 fixture phrases in the quiet condition only | "Quiet only (Recommended)" | adr-0017 | ruled |
 | 2026-12-10T11:04Z | design | speech bounds on human takes come from a pinned offline detector, with flagged takes reviewed by a person | "Pinned detector + review (Recommended)" | adr-0018; audio-bench adr-0006 open item | ruled |
 | 2026-12-10T11:20Z | design | the design doc drafted in the systems form with adr-0015 to adr-0018, and presented for the lock | the four rulings above; the rest settled from the sources the doc cites | Planning~/design-docs/r5-recorder/design.md | awaiting G1 |
+| 2026-12-10T11:15Z | G1 | the design locked, with backlog rows r5-tap, r5-assembler and r5-recorder-scene | "lock it" | Planning~/design-docs/r5-recorder/design.md | locked |
