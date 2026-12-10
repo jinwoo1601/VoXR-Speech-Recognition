@@ -36,7 +36,7 @@ A take file is never edited, renamed or deleted once written, whatever its statu
 
 ## The session log, `log.jsonl`
 
-JSON Lines, UTF-8, LF line ends, one JSON object per line. The recorder writes the header when the session starts and appends one take record as each take ends, flushing each line, so a session cut short still has a readable log.
+JSON Lines, UTF-8 without a byte-order mark, LF line ends, one JSON object per line. Every JSON and text file in the store is UTF-8 without a byte-order mark; the assembler refuses one that starts with a BOM as invalid (in C#, write with `new UTF8Encoding(false)`, not `Encoding.UTF8`). The recorder writes the header when the session starts and appends one take record as each take ends, flushing each line, so a session cut short still has a readable log.
 
 ### The header, the first line
 
@@ -90,7 +90,7 @@ One line per take file in the session folder, `<64 lowercase hex digits><two spa
 { "seed": 20261214, "speakers": { "S01": "dev", "S02": "sealed" } }
 ```
 
-Written once, from a seeded assignment, before the first campaign session, and only extended after that; `seed` is that assignment's seed. Each speaker in the store needs an entry, `dev` or `sealed`. A speaker with any `pilot` session is dev in every case, whatever the entry says, because the pilot is looked at.
+Written once, from a seeded assignment, before the first campaign session, and only extended after that; `seed` is that assignment's seed. Each speaker in the store needs an entry, `dev` or `sealed`, written at enrollment before the speaker's first take, so no one picks a speaker's side after hearing them. A speaker with any `pilot` session is dev in every case, whatever the entry says, because the pilot is looked at.
 
 ## The review file, `review.json`
 
@@ -185,7 +185,7 @@ Beside the manifest the assembler writes:
 
 Paths below are the human's store; run from the package repo's root in Git Bash, with the harness built per `Planning~/verification-recipe.md` binding 2b.
 
-1. **Pull.** Copy each session folder from the device into `<store>/sessions/` with adb.
+1. **Pull.** The recorder writes each session folder under the app's persistent data path on the device (`Application.persistentDataPath`, under `/sdcard/Android/data/<package id>/files/`). Copy each session folder from there into `<store>/sessions/` with `adb pull`.
 2. **Assemble.** `py Tests~/Fixtures/assemble.py D:/Workspace/VoXR-R5-store`. It checks the store, prints each `missing:` prompt and each `flag:`, and writes `corpus/`.
 3. **Review flagged takes.** Listen to each flagged take, write its bounds into `review.json`, and assemble again until the flags are reviewed.
 4. **Replay.** Write the store pin's baseline, then replay into a dump:
