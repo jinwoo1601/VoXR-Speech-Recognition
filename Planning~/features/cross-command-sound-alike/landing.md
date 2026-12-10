@@ -35,7 +35,18 @@
 - **Corpus.** A11's diff, A12 and A13 are all 0.
 - **Audio benches** (A14). Both runs: no regression, no b flips in any of the 14 blocks, and 0 false fires in both arms.
 - **DocCheck.** 66/66 (A17).
-- **A18.** A18_PLACEHOLDER
+- **A18.** Release `--bench`, minimum of 3 interleaved runs per configuration (other sessions' load moved single runs by up to 2x).
+  - **Corpus**, µs per utterance:
+    - main: 21.8 switch on, 18.2 off
+    - this branch: 35.3 switch on, 18.5 off
+  - **FUZZ 7's first 2,000 utterances** (the bench's fixed 2,200 repetitions make all 120,000 take hours):
+    - main: 27.7 on, 22.3 off
+    - this branch: 39.8 on, 22.3 off
+  - **Bytes per utterance:**
+    - corpus: 488 everywhere except this branch with the switch on, 547
+    - fuzz: 552 for main on and 656 for this branch on
+  - **Sound-alike reference:** main 17.2, off 19.0, on 22.3.
+  - **Poll path:** the zero-allocation poll-path tests stay green.
 - **Reviews.** The independent review found two blocking issues, a hold gap for slot-led starts and an A4 test that proved a rescue. Both were fixed and the re-review approved. The A19 docs judge returned MET.
 - **Full check.** Run on the pull request's head.
 
