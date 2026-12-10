@@ -75,8 +75,10 @@ download size.
   read an utterance worse than its hand-written twin. The result can still differ from the
   switched-off one in the shapes that entry lists: a sound-alike at the
   start of a number run, a required homophone literal right before a number
-  slot, and a fragment, matched through a pair, of an intent the switch-off
-  parse does not return. Where a reading through a pair would change how many
+  slot, a fragment, matched through a pair, of an intent the switch-off
+  parse does not return, and, with `eagerFlushOnCompleteMatch` on, a command
+  an eager commit fired before the words that would have made the parse fall
+  back arrived. Where a reading through a pair would change how many
   times the utterance returns an intent the switch-off parse returns, counted
   at `minScore`, the parser keeps the switch-off extraction of the whole
   utterance, and a rescue elsewhere in it goes silent with it.
@@ -1467,7 +1469,8 @@ deliberate trade-offs rather than oversights.
     apart, so a command an eager commit or an earlier result fired is not
     revisited. The eager gate holds the known case: a `Commit` whose winner
     took a pair waits the full `bufferWindow` when a heard word of a live
-    pair inside the winner's span could, read exactly, begin a match. With
+    pair inside the winner's span could, read exactly, begin a pattern,
+    however many words that pattern still needs. With
     the grammar above, the buffer `set heading one two to` is not committed,
     and when `base now` arrives `to base now` fires and `set heading` does
     not (see
@@ -1482,11 +1485,11 @@ deliberate trade-offs rather than oversights.
   at a score of `1.0`. The cross-command forms are measured on the parser
   rig's fuzz: 120,000 random utterances over random grammars built to
   contain the pair words, so its rates are far above a real grammar's. On
-  seed 7, 7,868 parses fell back, and 2,542 of those dropped a rescue; on
-  seed 11, 7,691 and 2,469. On seed 7, 429 of the 1,927 prefix `Commit`s
-  whose winner took a pair were followed, in the whole utterance, by a
-  fallback that returned that intent fewer times; without the hold it was
-  866 of 3,703. On VoXR's own 699-utterance corpus the fallback changes
+  seed 7, 10,674 parses fell back, and 4,376 of those returned through the
+  pairs an intent the exact extraction did not; on seed 11, 10,615 and
+  4,538. On seed 7, 115 of the 492 prefix `Commit`s whose winner took a
+  pair were followed, in the whole utterance, by a fallback that returned
+  that intent fewer times; on seed 11, 108 of 522. On VoXR's own 699-utterance corpus the fallback changes
   nothing: with the switch on, no row's output differs from the parser's
   before it. None of the shapes has been reported from a game.
 - **Root cause**: the transcript alone cannot say which word was meant. The
@@ -1524,8 +1527,10 @@ deliberate trade-offs rather than oversights.
     sound-alike match scores what an exact one does.
   - Where a rescue went silent, read the entry's `soundAlikeFallback` in the
     [session debug log](Documentation~/editor-testing.md#what-is-recorded):
-    an intent with a `countExact` of `0` is a rescue the fallback dropped,
-    and the other intents listed are the ones whose count it kept.
+    an intent with a `countExact` of `0` is one only the reading through the
+    pairs returned. That is either a rescue the fallback dropped or the
+    reading that took another command's word, and the other intents listed
+    are the ones whose count it kept.
     Said in an utterance of its own, `range to track one to four four` fires
     with `track` = `"one two four four"`.
   - Where a command fired early on part of an utterance costs more than the
