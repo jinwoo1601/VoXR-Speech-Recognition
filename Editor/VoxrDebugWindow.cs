@@ -332,6 +332,21 @@ namespace VoXR.Editor
         internal static string SubstitutionLine(VoxrDiagnosticSubstitution substitution) =>
             $"  heard \"{substitution.Heard}\" as \"{substitution.Written}\" at word {substitution.Position}";
 
+        // None when the parse kept the extraction through pairs.
+        internal static string[] SoundAlikeFallbackLines(VoxrSoundAlikeFallbackIntent[] fallback)
+        {
+            if (fallback == null || fallback.Length == 0)
+                return Array.Empty<string>();
+
+            var lines = new string[fallback.Length + 1];
+            lines[0] = "Sound-alike fallback: kept the exact extraction";
+            for (int i = 0; i < fallback.Length; i++)
+                lines[i + 1] =
+                    $"  {fallback[i].Intent}: {fallback[i].CountThroughPairs} through pairs, "
+                    + $"{fallback[i].CountExact} exact";
+            return lines;
+        }
+
         void DrawPendingCommand()
         {
             var pending = _commandRecogniser.EditorPendingCommand;
@@ -409,6 +424,9 @@ namespace VoXR.Editor
                 EditorGUILayout.LabelField("No match data yet.", EditorStyles.miniLabel);
                 return;
             }
+
+            foreach (string line in SoundAlikeFallbackLines(diag.SoundAlikeFallback))
+                EditorGUILayout.LabelField(line);
 
             for (int a = 0; a < diag.Attempts.Length; a++)
             {

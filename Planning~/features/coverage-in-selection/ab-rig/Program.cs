@@ -223,6 +223,9 @@ namespace AbRig
             int
         > BenchHook;
 
+        // Set by Fuzz.cs, which stage.sh stages only beside a parser that has the exact extraction.
+        internal static Func<string[], int> FuzzHook;
+
         static (string[] Others, string Path) TakeGrammarFile(string[] args)
         {
             int at = Array.IndexOf(args, "--grammar-file");
@@ -298,6 +301,18 @@ namespace AbRig
             // parser. Dispatched here for the same reason as --sweep.
             if (Array.IndexOf(args, "--doccheck") >= 0)
                 return DocCheck.Run();
+
+            // --fuzz: random grammars and utterances parsed switch on and off
+            // (cross-command-sound-alike). Builds its own grammars, so --grammar-file is not read.
+            if (Array.IndexOf(args, "--fuzz") >= 0)
+            {
+                if (FuzzHook == null)
+                {
+                    Console.Error.WriteLine("--fuzz: this stage's parser has no exact extraction");
+                    return 2;
+                }
+                return FuzzHook(args);
+            }
 
             int benchAt = Array.IndexOf(args, "--bench");
             if (

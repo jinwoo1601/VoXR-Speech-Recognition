@@ -115,6 +115,11 @@ cp "$HERE/UnityStub.cs" "$HERE/Program.cs" "$HERE/Check.cs" "$HERE/DocCheck.cs" 
    "$HERE/JoinedInput.cs" "$HERE/Joined.cs" "$HERE/JoinedScorer.cs" "$HERE/JoinedReport.cs" \
    "$HERE/GrammarFile.cs" "$HERE/demo-grammar.json" \
    "$OUT/"
+# The fuzz verb reads the exact extraction's internals (cross-command-sound-alike), so it is
+# staged only beside a parser that has them.
+if grep -q "ExactExtractionTriggers" "$OUT/VoxrCommandParser.cs"; then
+  cp "$HERE/Fuzz.cs" "$OUT/"
+fi
 if [ "$LAYER" = "recogniser" ]; then
   cp "$HERE/JoinedRecogniser.cs" "$HERE/BridgeNative.cs" "$HERE/ModelExtractor.cs" \
      "$HERE/Bench.cs" "$HERE/BenchConditions.cs" "$HERE/BenchCurves.cs" "$HERE/BenchMetrics.cs" "$HERE/BenchPaced.cs" "$HERE/BenchReport.cs" "$HERE/BenchVoices.cs" "$HERE/BenchAb.cs" "$HERE/BenchPartial.cs" "$OUT/"

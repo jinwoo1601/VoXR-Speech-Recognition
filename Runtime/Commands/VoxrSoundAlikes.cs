@@ -111,6 +111,7 @@ namespace VoXR.Commands
         readonly VoxrSoundAlikePair[] _livePairs;
         readonly Dictionary<string, string[]> _heardByWritten;
         readonly Dictionary<string, string> _digitByHeard;
+        readonly HashSet<string> _heardWords;
 
         VoxrSoundAlikeTable(bool isOn, VoxrSoundAlikePair[] livePairs)
         {
@@ -119,10 +120,13 @@ namespace VoXR.Commands
             _livePairs = livePairs;
             _heardByWritten = new Dictionary<string, string[]>(StringComparer.Ordinal);
             _digitByHeard = new Dictionary<string, string>(StringComparer.Ordinal);
+            _heardWords = new HashSet<string>(StringComparer.Ordinal);
 
             var heards = new Dictionary<string, List<string>>(StringComparer.Ordinal);
             foreach (var pair in livePairs)
             {
+                _heardWords.Add(pair.Heard);
+
                 if (!heards.TryGetValue(pair.Written, out var list))
                 {
                     list = new List<string>();
@@ -227,6 +231,10 @@ namespace VoXR.Commands
 
             return false;
         }
+
+        // Whether a word is the heard word of some live pair: the only words Matches, DigitFor
+        // and the start words a parser widens with HeardFor treat differently from exact matching.
+        internal bool IsHeard(string word) => _heardWords.Count != 0 && _heardWords.Contains(word);
 
         // The digit word a heard non-digit stands for inside a number slot, or null.
         internal string DigitFor(string heard) =>
