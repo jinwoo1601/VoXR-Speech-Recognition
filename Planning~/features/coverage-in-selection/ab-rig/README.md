@@ -104,3 +104,22 @@ If all your clips sit in one directory, name it in both flags and write each `fi
 
 - `--voices` stays on the demo corpus. `voices.py` renders the demo manifest and negatives only, so `bench.sh` and `bench-ab.sh` refuse `--voices` beside `--grammar`, `--manifest`, `--negatives`, `--fixtures` or `--fixtures-root`.
 - The rig's self-checks check the demo grammar. These are `--check`, `--doccheck` and the `--bench` check verbs. Run them without `--grammar-file`.
+
+## The fuzz verb
+
+`--fuzz <n> --seed <s> [--write <file>]` parses `n` random utterances with a switch-on and a switch-off parser built on the same random grammar, and prints one `key=value` figure per line. It is seeded and deterministic. A fresh grammar is drawn every 200 utterances: number slots of random widths, enumerated slots, optional literals and optional slots, over the sound-alike pair words (to two too for four fore one won eight ate) and ordinary words. Each utterance strings one to three renderings of the grammar's own patterns, with fragments, repeats, homophone swaps, drops and insertions, and any word outside the grammar becomes `[unk]`. `--write` writes the utterances one per line, for `--bench`. `Fuzz.cs` is staged only beside a parser that has the exact extraction, so a stage of an older revision still builds and refuses the flag.
+
+```bash
+env -u MSYS_NO_PATHCONV bash "Planning~/features/coverage-in-selection/ab-rig/stage.sh" WORKTREE .scratch/cc/wt
+(cd .scratch/cc/wt && dotnet build -v q --nologo && dotnet run --no-build -- --fuzz 120000 --seed 7)
+```
+
+These five must print 0, and the verb exits 1 when one does not:
+
+- `invariant_violations`. Utterances where an intent the switch-off parse returns at or above 0.6 is returned at or above 0.6 a different number of times with the switch on.
+- `trigger_skips`. Utterances that skipped the exact extraction while the extraction through pairs and the switch-off parse differ in intent, pattern, score, confidence or slot values.
+- `whole_extraction_mismatches`. Fallbacks whose result differs from the switch-off parse in any of those.
+- `lean_count_disagreements`. Utterances where the eager gate's lean count differs from the full extraction's count, on either parser.
+- `eager_violations`. Prefix `Commit`s, at minScore 0.6 and minConfidence 0.4, whose winner is not the command, pattern, slot values and span the flush of that prefix fires first.
+
+The rest are figures: `triggered`, `fallbacks`, `fallbacks_dropping_a_rescue` (a fallback that drops an intent the exact extraction does not return at or above 0.6), `invariant_violations_parse_level` (the first count taken over every command the parse returns, gate or not), `gated_count_lower_switch_on`, the eager counts, and `eager_pair_commits_followed_by_a_dropping_fallback` (prefix `Commit`s whose winner took a pair, where the whole utterance falls back to fewer of that intent).

@@ -901,6 +901,7 @@ namespace VoXR.Commands
             // utterance's barred rounds.
             var barredRounds =
                 _parser.LastBarredRounds ?? Array.Empty<VoxrCommandParser.BarredRoundEntry>();
+            var soundAlikeFallback = _parser.LastSoundAlikeFallback;
             // wordConfidence is already built above — reuse for diagnostics.
             float[] diagWordConf = wordConfidence;
 #endif
@@ -1337,7 +1338,8 @@ namespace VoXR.Commands
                     text,
                     diagWords,
                     noResultAttempts,
-                    Time.frameCount
+                    Time.frameCount,
+                    soundAlikeFallback
                 );
 #endif
                 OnUnrecognisedSpeech?.Invoke(text);
@@ -1556,7 +1558,7 @@ namespace VoXR.Commands
             }
 
             LastMatchDiagnostics = new VoxrMatchDiagnostics(
-                text, diagWords, attempts.ToArray(), Time.frameCount);
+                text, diagWords, attempts.ToArray(), Time.frameCount, soundAlikeFallback);
 #endif
 
             if (acceptedCount == 0)

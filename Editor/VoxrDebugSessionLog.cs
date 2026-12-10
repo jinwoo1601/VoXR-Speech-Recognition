@@ -1,8 +1,8 @@
 // ============================================================================
 // Purpose:  Headless collector that auto-exports a Play Mode session's command diagnostics to JSON
 // Layer:    Editor
-// Owns:     VoxrDebugSessionLog (internal static class), Session, Entry, WordDto, AttemptDto, SlotDto, SubstitutionDto (serializable DTOs)
-// Depends:  VoxrCommandRecogniser, VoxrMatchDiagnostics, VoxrMatchAttempt, VoxrDiagnosticSlotMatch, VoxrDiagnosticSubstitution, VoxrWord
+// Owns:     VoxrDebugSessionLog (internal static class), Session, Entry, WordDto, AttemptDto, SlotDto, SubstitutionDto, SoundAlikeFallbackDto (serializable DTOs)
+// Depends:  VoxrCommandRecogniser, VoxrMatchDiagnostics, VoxrMatchAttempt, VoxrDiagnosticSlotMatch, VoxrDiagnosticSubstitution, VoxrSoundAlikeFallbackIntent, VoxrWord
 // ============================================================================
 using System;
 using System.Collections.Generic;
@@ -23,7 +23,7 @@ namespace VoXR.Editor
     [InitializeOnLoad]
     internal static class VoxrDebugSessionLog
     {
-        const int SchemaVersion = 5;
+        const int SchemaVersion = 6;
         const int MaxRetainedSessions = 10;
         const string LogDirName = "VoxrDebugLogs";
 
@@ -89,7 +89,13 @@ namespace VoXR.Editor
             + "live sound-alike pair: heard is the word the decoder returned, written the pattern "
             + "word or the digit a number slot read it as, and position its index into the "
             + "whitespace-split inputText. It is empty when the match was exact, and on the "
-            + "synthetic attempts. Note the "
+            + "synthetic attempts. soundAlikeFallback is empty unless the parse kept the exact "
+            + "extraction (the switch-off reading) over the extraction through sound-alike pairs, "
+            + "which it does when the latter returns some intent the exact one returns a "
+            + "different number of times, counting commands that score at or above minScore. It "
+            + "then lists each intent whose count differed, with countThroughPairs and "
+            + "countExact; a countExact of 0 is a rescue the fallback dropped. The entry's "
+            + "attempts are the kept extraction's. Note the "
             + "numbers embedded in rejectReason text are formatted culture-invariantly, so the "
             + "decimal separator is always '.' whatever the Editor's locale. The scoring "
             + "model behind these numbers — the score "
@@ -230,6 +236,7 @@ namespace VoXR.Editor
         {
             var words = diag.Words ?? Array.Empty<VoxrWord>();
             var attempts = diag.Attempts ?? Array.Empty<VoxrMatchAttempt>();
+            var fallback = diag.SoundAlikeFallback ?? Array.Empty<VoxrSoundAlikeFallbackIntent>();
 
             var entry = new Entry
             {
@@ -242,7 +249,18 @@ namespace VoXR.Editor
                 inputText = diag.InputText ?? "",
                 words = new WordDto[words.Length],
                 attempts = new AttemptDto[attempts.Length],
+                soundAlikeFallback = new SoundAlikeFallbackDto[fallback.Length],
             };
+
+            for (int i = 0; i < fallback.Length; i++)
+            {
+                entry.soundAlikeFallback[i] = new SoundAlikeFallbackDto
+                {
+                    intent = fallback[i].Intent ?? "",
+                    countThroughPairs = fallback[i].CountThroughPairs,
+                    countExact = fallback[i].CountExact,
+                };
+            }
 
             for (int i = 0; i < words.Length; i++)
             {
@@ -341,6 +359,15 @@ namespace VoXR.Editor
             public string inputText;
             public WordDto[] words;
             public AttemptDto[] attempts;
+            public SoundAlikeFallbackDto[] soundAlikeFallback;
+        }
+
+        [Serializable]
+        internal class SoundAlikeFallbackDto
+        {
+            public string intent;
+            public int countThroughPairs;
+            public int countExact;
         }
 
         [Serializable]

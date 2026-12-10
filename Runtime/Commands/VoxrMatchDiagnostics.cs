@@ -2,7 +2,7 @@
 // Purpose:  Editor-only diagnostic structs capturing per-utterance match attempts
 // Layer:    Runtime.Commands (UNITY_EDITOR only)
 // Owns:     VoxrMatchDiagnostics, VoxrMatchAttempt, VoxrDiagnosticSubstitution, VoxrDiagnosticSlotMatch (internal readonly structs)
-// Depends:  VoxrWord
+// Depends:  VoxrWord, VoxrSoundAlikeFallbackIntent
 // ============================================================================
 #if UNITY_EDITOR
 using System;
@@ -19,13 +19,23 @@ namespace VoXR.Commands
 
         public readonly int Frame;
 
+        /// <summary>
+        /// Each intent whose count of commands at or above minScore differed between the
+        /// extraction through sound-alike pairs and the exact extraction, when the parse kept the
+        /// exact one; empty when it kept the extraction through pairs. <see cref="Attempts"/> are
+        /// the kept extraction's.
+        /// </summary>
+        public readonly VoxrSoundAlikeFallbackIntent[] SoundAlikeFallback;
+
         public VoxrMatchDiagnostics(string inputText, VoxrWord[] words,
-            VoxrMatchAttempt[] attempts, int frame)
+            VoxrMatchAttempt[] attempts, int frame,
+            VoxrSoundAlikeFallbackIntent[] soundAlikeFallback = null)
         {
             InputText = inputText;
             Words = words ?? Array.Empty<VoxrWord>();
             Attempts = attempts ?? Array.Empty<VoxrMatchAttempt>();
             Frame = frame;
+            SoundAlikeFallback = soundAlikeFallback ?? Array.Empty<VoxrSoundAlikeFallbackIntent>();
         }
     }
 

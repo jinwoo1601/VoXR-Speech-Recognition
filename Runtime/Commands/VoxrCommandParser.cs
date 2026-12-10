@@ -1,7 +1,7 @@
 // ============================================================================
 // Purpose:  Pure C# pattern matcher: scores tokenized VOSK output against command patterns
 // Layer:    Runtime.Commands
-// Owns:     VoxrCommandParser (internal class), EagerCommitVerdict (internal enum), SiblingMember, SiblingSet (internal readonly structs), TiedSiblingRival, TiedSiblingRecord (internal structs), IRegisteredSlotNames (internal interface), RegisteredSlotNames (internal sealed class)
+// Owns:     VoxrCommandParser (internal class), EagerCommitVerdict (internal enum), SiblingMember, SiblingSet, VoxrSoundAlikeFallbackIntent (internal readonly structs), TiedSiblingRival, TiedSiblingRecord (internal structs), IRegisteredSlotNames (internal interface), RegisteredSlotNames (internal sealed class)
 // Depends:  VoxrSlotDefinition, VoxrCommandDefinition, VoxrSlotMatch, VoxrCommand, VoxrCommandResult, VoxrNumberParser, VoxrFollowUpVocabulary, VoxrSoundAlikeTable
 // ============================================================================
 using System;
@@ -162,6 +162,23 @@ namespace VoXR.Commands
         public bool Any => _names.Count > 0;
 
         public bool Contains(string slotName) => _names.Contains(slotName);
+    }
+
+    // One intent whose count of commands at or above minScore differed between the extraction
+    // through sound-alike pairs and the exact extraction, on a parse that kept the exact one. A
+    // CountExact of 0 is a rescue the fallback dropped.
+    internal readonly struct VoxrSoundAlikeFallbackIntent
+    {
+        public readonly string Intent;
+        public readonly int CountThroughPairs;
+        public readonly int CountExact;
+
+        public VoxrSoundAlikeFallbackIntent(string intent, int countThroughPairs, int countExact)
+        {
+            Intent = intent;
+            CountThroughPairs = countThroughPairs;
+            CountExact = countExact;
+        }
     }
 
     internal class VoxrCommandParser
@@ -452,9 +469,10 @@ namespace VoXR.Commands
         // than against a hardcoded copy of the shipped default (issue #140). DefaultMinScore
         // when the caller supplies none.
         //
-        // The parser does not gate parsing on it. Nothing in Parse, ParseInternal or the
-        // scoring helpers reads this field — they compute a score and hand it back, and the
-        // comparison against a threshold happens in the caller — and TryEagerCommit's gate is
+        // The parser does not gate any command on it. The scoring helpers compute a score and
+        // hand it back, and the comparison against a threshold happens in the caller. The one
+        // reader at parse time is the sound-alike fallback's intent count, which counts only the
+        // commands at or above it (see ParseInternal) — and TryEagerCommit's gate is
         // on the minScore it is HANDED per call, left a parameter so the eager path reads the
         // recogniser's live value rather than whatever was current when this parser was built.
         // This field exists to PREDICT what that gate will do with this grammar, at the one
@@ -471,6 +489,38 @@ namespace VoXR.Commands
         readonly VoxrSoundAlikeTable _soundAlikes;
 
         internal VoxrSoundAlikeTable SoundAlikes => _soundAlikes;
+
+        // This grammar with no pair live, so its extraction is the switch-off parse by
+        // construction. Null when no pair is live here.
+        readonly VoxrCommandParser _exact;
+
+        // Dense intent ids in first-registration order; two definitions may share an intent.
+        readonly int[] _intentIdOfCommand;
+        readonly string[] _intentNames;
+
+        // Commands at or above _minScore per intent id, from the last ExtractInternal or
+        // CountExtraction.
+        readonly int[] _intentTally;
+
+        internal int[] IntentTally => _intentTally;
+
+        internal string[] TallyIntents => _intentNames;
+
+        // Null when the last parse kept the extraction through pairs.
+        internal VoxrSoundAlikeFallbackIntent[] LastSoundAlikeFallback;
+
+        internal struct EagerWinner
+        {
+            public bool FromExact;
+            public int CommandIndex;
+            public int PatternIndex;
+            public int StartIdx;
+            public int EndIdx;
+            public int Substitutions;
+        }
+
+        // The last TryEagerCommit scan's winner, for the parser rig.
+        internal EagerWinner LastEagerWinner;
 
 #if UNITY_EDITOR
         // The sound-alike substitutions the candidate being scored made, and those of the
@@ -541,6 +591,30 @@ namespace VoXR.Commands
             float minScore = DefaultMinScore,
             IRegisteredSlotNames registeredSlots = null,
             VoxrSoundAlikeOptions soundAlikes = null
+        )
+            : this(
+                slots,
+                commands,
+                coverageWeight,
+                additionalGrammarWords,
+                effectiveCancelVocabulary,
+                recordSiblingTies,
+                minScore,
+                registeredSlots,
+                soundAlikes,
+                quiet: false
+            ) { }
+
+        // quiet: the exact side, whose grammar the switched-on parser has already reported on.
+        VoxrCommandParser(VoxrSlotDefinition[] slots, VoxrCommandDefinition[] commands,
+            float coverageWeight,
+            string[] additionalGrammarWords,
+            string[] effectiveCancelVocabulary,
+            bool recordSiblingTies,
+            float minScore,
+            IRegisteredSlotNames registeredSlots,
+            VoxrSoundAlikeOptions soundAlikes,
+            bool quiet
         )
         {
             if (slots == null) throw new ArgumentNullException(nameof(slots));
@@ -762,6 +836,22 @@ namespace VoXR.Commands
 
             _resultBuf = new VoxrCommandResult[Math.Max(commands.Length, 1)];
 
+            _intentIdOfCommand = new int[commands.Length];
+            var intentIds = new Dictionary<string, int>(StringComparer.Ordinal);
+            var intentNames = new List<string>();
+            for (int ci = 0; ci < commands.Length; ci++)
+            {
+                if (!intentIds.TryGetValue(commands[ci].Intent, out int id))
+                {
+                    id = intentNames.Count;
+                    intentIds[commands[ci].Intent] = id;
+                    intentNames.Add(commands[ci].Intent);
+                }
+                _intentIdOfCommand[ci] = id;
+            }
+            _intentNames = intentNames.ToArray();
+            _intentTally = new int[_intentNames.Length];
+
             // Parallel to _resultBuf, and preallocated with it: the flush loop is the innermost
             // path over every (command, pattern, startIdx) triple, so recording a rival must not
             // allocate there.
@@ -812,16 +902,33 @@ namespace VoXR.Commands
             if (_recordSiblingTies)
                 EnsureSiblingLookup();
 
-            RunValidationWarnings(slots);
-            WarnOnDroppableRequiredLiteral(commands);
-            WarnOnExcessiveOptionalExpansion(commands);
-            // Order is load-bearing from here down: VoxrCommandRecogniserInjectionTests queues
-            // ORDERED log expectations spanning the scans above, so a new scan is APPENDED at the
-            // end of this block — inserting one between the existing scans breaks the queue
-            // rather than merely adding to it.
-            WarnOnSiblingDiscriminator();
-            WarnOnDuplicateIntent(commands);
-            ReportSoundAlikes(commands);
+            if (!quiet)
+            {
+                RunValidationWarnings(slots);
+                WarnOnDroppableRequiredLiteral(commands);
+                WarnOnExcessiveOptionalExpansion(commands);
+                // Order is load-bearing from here down: VoxrCommandRecogniserInjectionTests queues
+                // ORDERED log expectations spanning the scans above, so a new scan is APPENDED at the
+                // end of this block — inserting one between the existing scans breaks the queue
+                // rather than merely adding to it.
+                WarnOnSiblingDiscriminator();
+                WarnOnDuplicateIntent(commands);
+                ReportSoundAlikes(commands);
+            }
+
+            if (_soundAlikes.HasPairs)
+                _exact = new VoxrCommandParser(
+                    slots,
+                    commands,
+                    coverageWeight,
+                    additionalGrammarWords,
+                    effectiveCancelVocabulary,
+                    recordSiblingTies,
+                    minScore,
+                    registeredSlots,
+                    VoxrSoundAlikeOptions.Off,
+                    quiet: true
+                );
         }
 
         static void AddSlotEntry(Dictionary<string, List<SlotValueEntry>> lookup,
@@ -2623,6 +2730,7 @@ namespace VoXR.Commands
 
         public VoxrCommandResult[] Parse(string text, VoxrWord[] words)
         {
+            LastSoundAlikeFallback = null;
             if (string.IsNullOrWhiteSpace(text))
             {
 #if UNITY_EDITOR
@@ -2654,10 +2762,183 @@ namespace VoXR.Commands
             return result;
         }
 
+        // The extraction through pairs, kept unless it returns some intent the exact extraction
+        // returns a different number of times (adr-0013, adr-0014). Only commands at or above
+        // minScore are counted: a below-gate fragment fires in neither extraction, and counting
+        // it would revert the rescue that absorbed its word ("range to track one full zero four"
+        // beside `full stop`). The exact side is counted first and extracted in full only when it
+        // is kept; only a token heard through a live pair can make the two differ.
         internal int ParseInternal(string[] tokens, string text,
             float[] wordConfidence)
         {
+            int count = ExtractInternal(tokens, text, wordConfidence);
+            LastSoundAlikeFallback = null;
+            if (_exact == null || !ExactExtractionTriggers(tokens))
+                return count;
+
+            _exact.CountExtraction(tokens);
+            if (!ExactCountsDiffer())
+                return count;
+
+            LastSoundAlikeFallback = FallbackRecord();
+            count = _exact.ExtractInternal(tokens, text, wordConfidence);
+            Array.Copy(_exact._resultBuf, _resultBuf, count);
+            if (_recordSiblingTies)
+            {
+                Array.Copy(_exact._tiedSiblingBuf, _tiedSiblingBuf, count);
+                Array.Copy(
+                    _exact._tiedSiblingRivalBuf,
+                    _tiedSiblingRivalBuf,
+                    count * MaxDisambiguationRivals
+                );
+                Array.Copy(
+                    _exact._siblingRivalSlotBuf,
+                    _siblingRivalSlotBuf,
+                    count * MaxDisambiguationRivals * _maxSlotsPerPattern
+                );
+            }
+#if UNITY_EDITOR
+            LastParseDiagnostics = _exact.LastParseDiagnostics;
+            LastBarredRounds = _exact.LastBarredRounds;
+#endif
+            _resultCount = count;
+            return count;
+        }
+
+        internal bool ExactExtractionTriggers(string[] tokens)
+        {
+            for (int i = 0; i < tokens.Length; i++)
+            {
+                if (_soundAlikes.IsHeard(tokens[i]))
+                    return true;
+            }
+            return false;
+        }
+
+        // After this parser's tally and the exact side's are both taken over the same tokens.
+        bool ExactCountsDiffer()
+        {
+            var exact = _exact._intentTally;
+            for (int id = 0; id < exact.Length; id++)
+            {
+                if (exact[id] > 0 && exact[id] != _intentTally[id])
+                    return true;
+            }
+            return false;
+        }
+
+        VoxrSoundAlikeFallbackIntent[] FallbackRecord()
+        {
+            var exact = _exact._intentTally;
+            int differing = 0;
+            for (int id = 0; id < exact.Length; id++)
+            {
+                if (exact[id] != _intentTally[id])
+                    differing++;
+            }
+
+            var record = new VoxrSoundAlikeFallbackIntent[differing];
+            int n = 0;
+            for (int id = 0; id < exact.Length; id++)
+            {
+                if (exact[id] != _intentTally[id])
+                    record[n++] = new VoxrSoundAlikeFallbackIntent(
+                        _intentNames[id],
+                        _intentTally[id],
+                        exact[id]
+                    );
+            }
+            return record;
+        }
+
+        // ExtractInternal's round selection and bar with nothing recorded but the tally, so the
+        // eager gate can ask whether a buffer falls back without allocating.
+        internal void CountExtraction(string[] tokens)
+        {
+            Array.Clear(_intentTally, 0, _intentTally.Length);
+            if (tokens.Length == 0)
+                return;
+
+            BuildCoverageTables(tokens);
+
+            int emitted = 0;
+            int searchStart = 0;
+            while (searchStart < tokens.Length && emitted < _resultBuf.Length)
+            {
+                float bestScore = float.MinValue;
+                int bestLiteralCount = -1;
+                int bestCommandIdx = -1;
+                int bestStartIdx = int.MaxValue;
+                int bestEndIdx = 0;
+                int bestConsumedEndIdx = 0;
+                bool bestLeadingRequiredMissed = false;
+                int bestExemptedSlots = 0;
+                int bestSubstitutions = 0;
+
+                for (int ci = 0; ci < _commands.Length; ci++)
+                {
+                    var patterns = _commands[ci].Patterns;
+                    for (int pi = 0; pi < patterns.Length; pi++)
+                    {
+                        for (int startIdx = searchStart; startIdx < tokens.Length; startIdx++)
+                        {
+                            if (tokens[startIdx] == UnkToken)
+                                continue;
+
+                            var matchResult = TryMatchScored(
+                                tokens,
+                                startIdx,
+                                patterns[pi],
+                                searchStart
+                            );
+
+                            if (
+                                CompareCandidate(
+                                    matchResult,
+                                    startIdx,
+                                    bestScore,
+                                    bestStartIdx,
+                                    bestConsumedEndIdx,
+                                    bestLiteralCount,
+                                    bestExemptedSlots,
+                                    bestSubstitutions
+                                ) != CandidateOrder.Better
+                            )
+                                continue;
+
+                            bestScore = matchResult.Score;
+                            bestLiteralCount = matchResult.LiteralCount;
+                            bestCommandIdx = ci;
+                            bestStartIdx = startIdx;
+                            bestEndIdx = matchResult.EndIdx;
+                            bestConsumedEndIdx = matchResult.ConsumedEndIdx;
+                            bestLeadingRequiredMissed = matchResult.LeadingRequiredMissed;
+                            bestExemptedSlots = matchResult.ExemptedSlots;
+                            bestSubstitutions = matchResult.Substitutions;
+                        }
+                    }
+                }
+
+                if (bestCommandIdx < 0 || bestScore <= 0f)
+                    break;
+                if (bestEndIdx <= searchStart)
+                    break;
+
+                searchStart = bestEndIdx;
+                if (bestLeadingRequiredMissed)
+                    continue;
+
+                if (bestScore >= _minScore)
+                    _intentTally[_intentIdOfCommand[bestCommandIdx]]++;
+                emitted++;
+            }
+        }
+
+        internal int ExtractInternal(string[] tokens, string text,
+            float[] wordConfidence)
+        {
             _resultCount = 0;
+            Array.Clear(_intentTally, 0, _intentTally.Length);
 
             if (tokens.Length == 0)
             {
@@ -3120,6 +3401,8 @@ namespace VoXR.Commands
                 }
 
                 _resultBuf[_resultCount++] = new VoxrCommandResult(command);
+                if (bestScore >= _minScore)
+                    _intentTally[_intentIdOfCommand[bestCommandIdx]]++;
 #if UNITY_EDITOR
                 int[] diagStartWords = null;
                 int[] diagEndWords = null;
@@ -5251,6 +5534,27 @@ namespace VoXR.Commands
             if (tokens == null || tokens.Length == 0)
                 return EagerCommitVerdict.None;
 
+            // The flush of a buffer that falls back as it stands fires the exact extraction, so
+            // that is whose verdict this is.
+            bool couldFallBack = _exact != null && ExactExtractionTriggers(tokens);
+            if (couldFallBack)
+            {
+                CountExtraction(tokens);
+                _exact.CountExtraction(tokens);
+                if (ExactCountsDiffer())
+                {
+                    var exactVerdict = _exact.TryEagerCommit(
+                        tokens,
+                        wordConfidence,
+                        minScore,
+                        minConfidence
+                    );
+                    LastEagerWinner = _exact.LastEagerWinner;
+                    LastEagerWinner.FromExact = true;
+                    return exactVerdict;
+                }
+            }
+
             EnsureCanCommitEarly();
 
             // Only when the extendability analysis survived. A null _canCommitEarly returns
@@ -5348,6 +5652,16 @@ namespace VoXR.Commands
                     }
                 }
             }
+
+            LastEagerWinner = new EagerWinner
+            {
+                FromExact = false,
+                CommandIndex = bestCommandIdx,
+                PatternIndex = bestPatternIdx,
+                StartIdx = bestStartIdx,
+                EndIdx = bestEndIdx,
+                Substitutions = bestSubstitutions,
+            };
 
             if (bestCommandIdx < 0 || bestScore < minScore)
                 return EagerCommitVerdict.None;
@@ -5549,7 +5863,53 @@ namespace VoXR.Commands
             if (bestTiedSiblingCommandIdx >= 0)
                 return EagerCommitVerdict.None;
 
+            // A word the winner took through a pair that, read exactly, can start a pattern may
+            // be the start of a command the next words complete, and the flush would then fall
+            // back ("set heading one two to", then "base now"). Wait for the flush.
+            if (
+                couldFallBack
+                && bestSubstitutions > 0
+                && ExactCanStartWithin(tokens, bestStartIdx, bestEndIdx)
+            )
+                return EagerCommitVerdict.None;
+
             return EagerCommitVerdict.Commit;
+        }
+
+        // The exact side's coverage tables are already built for these tokens by its count. The
+        // word-level test also holds a pattern the buffer is still too short to admit: "two" may
+        // begin `{squad} move` before "alpha move" arrives.
+        bool ExactCanStartWithin(string[] tokens, int startIdx, int endIdx)
+        {
+            for (int i = startIdx; i < endIdx; i++)
+            {
+                if (
+                    _soundAlikes.IsHeard(tokens[i])
+                    && (_exact.CanBeginPatternOn(tokens[i]) || _exact.IsAdmissibleStart(tokens, i))
+                )
+                    return true;
+            }
+            return false;
+        }
+
+        // Whether some pattern can begin on this word however many words follow it: a start
+        // literal, a digit word where a number slot can start, or the first word of a value or
+        // alias of a slot that can start. Digits are read exactly; only the exact side asks.
+        bool CanBeginPatternOn(string word)
+        {
+            if (_startLiterals.Contains(word))
+                return true;
+            for (int s = 0; s < _startSlots.Length; s++)
+            {
+                int slotIdx = _startSlots[s];
+                if (
+                    _slots[slotIdx].Type == VoxrSlotType.NumberSequence
+                        ? VoxrNumberParser.DigitVocabulary.Contains(word)
+                        : _slotLookups[slotIdx].ContainsKey(word)
+                )
+                    return true;
+            }
+            return false;
         }
 
         bool[][] ComputeCanCommitEarly()

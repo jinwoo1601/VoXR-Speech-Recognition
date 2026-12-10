@@ -388,9 +388,13 @@ namespace VoXR.Tests.Editor
         /// Retargeted to 5 by sound-alike-matching, which added <c>substitutions</c> to every
         /// attempt.
         /// </para>
+        /// <para>
+        /// Retargeted to 6 by cross-command-sound-alike, which added <c>soundAlikeFallback</c>
+        /// to every entry.
+        /// </para>
         /// </summary>
         [Test]
-        public void SchemaVersion_IsFive()
+        public void SchemaVersion_IsSix()
         {
             var field = typeof(VoxrDebugSessionLog).GetField(
                 "SchemaVersion",
@@ -403,10 +407,10 @@ namespace VoXR.Tests.Editor
                     + "schemaVersion is no longer pinned by anything"
             );
             Assert.AreEqual(
-                5,
+                6,
                 (int)field.GetRawConstantValue(),
-                "the log's shape changed with sound-alike-matching — every attempt now carries "
-                    + "substitutions — so consumers need the bump"
+                "the log's shape changed with cross-command-sound-alike — every entry now carries "
+                    + "soundAlikeFallback — so consumers need the bump"
             );
         }
 

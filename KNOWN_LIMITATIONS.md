@@ -75,9 +75,13 @@ download size.
   read an utterance worse than its hand-written twin. The result can still differ from the
   switched-off one in the shapes that entry lists: a sound-alike at the
   start of a number run, a required homophone literal right before a number
-  slot, a number slot or an optional literal that ends its pattern ahead of
-  the next command, and an earlier fragment, such as a command said twice,
-  matched through a pair.
+  slot, a fragment, matched through a pair, of an intent the switch-off
+  parse does not return, and, with `eagerFlushOnCompleteMatch` on, a command
+  an eager commit fired before the words that would have made the parse fall
+  back arrived. Where a reading through a pair would change how many
+  times the utterance returns an intent the switch-off parse returns, counted
+  at `minScore`, the parser keeps the switch-off extraction of the whole
+  utterance, and a rescue elsewhere in it goes silent with it.
 - **Repro**: Say "switch to weapons". VOSK transcribes `switch two weapons`.
   Observed in human speech on Quest (v2.5 test matrix Phase 4.5); not re-tested
   since #45. The TTS fixture for the same phrase has always been recognised
@@ -1390,18 +1394,29 @@ deliberate trade-offs rather than oversights.
 
 - **Symptom**: A command fires with a number slot one digit longer or one digit
   shorter than the speaker meant, and the session log's attempt lists a
-  `substitutions` entry at the slot's edge. Or the next command in the same
-  utterance does not fire, or a fragment of a command comes ahead of the
-  command itself.
-- **Repro**: five shapes, all with sound-alike matching on (the default) and
-  the built-in pairs unless a shape says otherwise. Each pattern that took a
-  pair is read with every pair it can take and with none; when an optional
-  literal took one, with optional literals exact and every other pair kept;
-  and when a number run took one, with number runs exact and every other pair
-  kept. The best reading is kept (see
+  `substitutions` entry at the slot's edge. Or a fragment matched through a
+  pair comes ahead of a later command, as a command of another intent. Or a
+  number that reads through a pair when said alone, such as the track number
+  of [#219](https://github.com/jinwoo1601/VoXR-Speech-Recognition/issues/219),
+  does not read in a longer utterance, and the session log's entry carries a
+  non-empty `soundAlikeFallback`.
+- **Repro**: all with sound-alike matching on (the default) and the built-in
+  pairs. Each pattern that took a pair is read with every pair it can take
+  and with none; when an optional literal took one, with optional literals
+  exact and every other pair kept; and when a number run took one, with
+  number runs exact and every other pair kept. The best reading is kept (see
   [Four readings, and the best one wins](Documentation~/command-recognition.md#four-readings-and-the-best-one-wins)),
   so in each shape below a reading through a pair scores higher or the
-  difference comes from another command.
+  difference comes from another command. Across commands, an utterance that
+  holds the heard word of a live pair is also extracted exactly, as with the
+  switch off, and the exact extraction is kept whole when some intent it
+  returns appears a different number of times in the extraction through
+  pairs, counting the commands that score at or above `minScore` (see
+  [Across commands, the exact extraction is the fallback](Documentation~/command-recognition.md#across-commands-the-exact-extraction-is-the-fallback)).
+  So a number slot or an optional literal that ends its pattern no longer
+  costs the next command, and a command said twice gives one command, with
+  the repeat's value, as with the switch off. Two shapes within a pattern and
+  three across commands remain:
   - **A sound-alike at the start of the run.** Register `set heading {heading}`
     with `heading` a `NumberSequence` slot one to three words wide, in a grammar
     that uses "to" in some other pattern. Say "set heading to five". The parser
@@ -1421,59 +1436,82 @@ deliberate trade-offs rather than oversights.
     digit, scores higher and is kept, as with the switch off. With
     `close to {range}`, `range` one or two words wide, the transcript
     `close two to` gives `range` = `"two"` at `0.5`, and does not fire.
-  - **A number slot that ends its pattern, ahead of the next command.**
-    Register `set heading {heading}`, `heading` exactly three words wide, and
-    `to base now`. Say "set heading one two to base now". Read exactly, the
-    heading is one word short; read through the pair, "to" is "two" and the
-    heading is full, so that reading wins: it fires `heading` =
-    `"one two two"`, and `to base now` does not fire. Before, `to base now`
-    fired at `0.6` and `set heading` did not fire. With `heading` one to three
-    words wide, both readings fill the slot, they tie, and the exact one is
-    kept: both commands fire, with `heading` = `"one two"`.
-  - **An optional literal that ends its pattern, ahead of the next command.**
-    Register `go now ?to` and `two ahead now`. Say "go two ahead now". Read
-    through the pair, `?to` takes "two", and its credit lifts `go now`, which
-    misses "now", from `0.33` to `0.6`, so `go now` fires and `two ahead now`,
-    left without its first word, does not. Before, `two ahead now` fired at
-    `1.0`. Where the rest of the pattern matches, the exact reading already
-    scores `1.0` and is kept: `wait ?for` beside `four stop`, heard as
-    `wait four stop`, fires both.
-  - **An earlier fragment matched through a pair.** Selection ranks the
-    earliest start above the score, so a fragment that matches only through
-    a pair comes ahead of a later, better match. With `set {b}`, `b` one or
-    two words wide, beside `switch to weapons`, the transcript
-    `set to three set three` gives `b` = `"two three"` and then
-    `b` = `"three"`, where before only the second attempt matched. The
-    fragment can also be another command's opening words. Over 120,000 random
-    utterances on the parser rig, 28 had such a fragment come first switched
-    on; in none of them did a command that fired switched off stop firing.
+  - **A fragment of a different intent ahead of a later command.** Selection
+    ranks the earliest start above the score, so a fragment that matches only
+    through a pair comes ahead of a later, better match. Where the fragment's
+    intent is one the exact extraction does not return, nothing in the count
+    tells it from a rescue, so the extraction through pairs is kept and the
+    fragment is returned as a command. With `dial {n}`, `n` one or two words
+    wide, beside `switch to weapons`, the transcript
+    `dial to three switch to weapons` gives `dial` with `n` = `"two three"`,
+    then `switch to weapons`; read exactly, `dial` is not returned. The
+    fragment can no longer cost a later command the switch-off parse returns
+    at or above `minScore`: that intent would then come back fewer times
+    through pairs, and the parser would keep the exact extraction. Where the
+    fragment is the later
+    command's own intent, a command said twice, the exact extraction is kept:
+    with `set {b}`, `b` one or two words wide, beside `switch to weapons`, the
+    transcript `set to three set three` gives `set` once, with `b` =
+    `"three"`, as with the switch off.
+  - **A rescue lost in a mixed utterance.** The exact extraction is kept
+    whole, so an utterance that holds both a rescue and a command a pair
+    would cost loses the rescue, as with the switch off. Register
+    `set heading {heading}`, `heading` exactly three words wide,
+    `to base now`, and `range to track {track}`, `track` exactly four words
+    wide. Said alone, `range to track one to four four` fires with `track` =
+    `"one two four four"`. Said as
+    `range to track one to four four set heading one two to base now`, the
+    parse is the switch-off one: `to base now` fires, and `range to track`
+    does not. It is never worse than with the switch off.
+  - **A command an eager commit already fired.** The fallback spans one
+    parse. With `eagerFlushOnCompleteMatch` on (it is off by default), a
+    buffer the eager gate commits fires at once and later words are parsed
+    apart, so a command an eager commit or an earlier result fired is not
+    revisited. The eager gate holds the known case: a `Commit` whose winner
+    took a pair waits the full `bufferWindow` when a heard word of a live
+    pair inside the winner's span could, read exactly, begin a pattern,
+    however many words that pattern still needs. With
+    the grammar above, the buffer `set heading one two to` is not committed,
+    and when `base now` arrives `to base now` fires and `set heading` does
+    not (see
+    [Eager-flush verdicts](Documentation~/scoring.md#6-eager-flush-verdicts)).
+    What the hold does not cover still fires early, on the parser rig most
+    often a command said twice whose repeat arrives after the commit.
 - **Where seen**: found while documenting sound-alike matching, by reading the
   guards in `Runtime/Commands/VoxrCommandParser.cs` (`IsDigitSoundAlike`) and
   the choice of reading in `TryMatchScored`, and by comparing the parser with
   the switch on and off over random grammars on the parser rig. The parser
   tests fire the survey's `close two three clicks` the required-literal way,
-  at a score of `1.0`. None of the shapes has been reported from a game.
+  at a score of `1.0`. The cross-command forms are measured on the parser
+  rig's fuzz: 120,000 random utterances over random grammars built to
+  contain the pair words, so its rates are far above a real grammar's. On
+  seed 7, 10,674 parses fell back, and 4,376 of those returned through the
+  pairs an intent the exact extraction did not; on seed 11, 10,615 and
+  4,538. On seed 7, 115 of the 492 prefix `Commit`s whose winner took a
+  pair were followed, in the whole utterance, by a fallback that returned
+  that intent fewer times; on seed 11, 108 of 522. On VoXR's own 699-utterance corpus the fallback changes
+  nothing: with the switch on, no row's output differs from the parser's
+  before it. None of the shapes has been reported from a game.
 - **Root cause**: the transcript alone cannot say which word was meant. The
   design allows a sound-alike to start a run when a true digit follows it.
   Guard (b) keeps a word only for the literal right after the slot. The
   readings keep a pair wherever it scores higher: a required literal that
-  matches scores more than one that misses, so it takes the word first, and
-  a slot or an optional literal that ends its pattern can take the next
-  command's first word when that fills its own pattern better. No reading
-  looks past the pattern's end. A hand-written twin pattern takes its word
+  matches scores more than one that misses, so it takes the word first. No
+  reading looks past the pattern's end, so the extraction through pairs can
+  still give a word to the wrong command; the exact extraction catches that
+  at the level of the utterance, where it changes how many times an intent
+  the exact extraction returns comes back. It counts intents and does not compare
+  slot values, so a pair that corrects a value stays; an intent the exact
+  extraction lacks is free, so a rescue stays, and a fragment of such an
+  intent cannot be told from one. It keeps a whole extraction, because the
+  two extractions need not share round boundaries, so a rescue cannot be
+  kept beside a loss. A hand-written twin pattern takes its word
   exactly in every reading, so it can read the word differently, in either
   direction. `set to {a} {b}`, `a` one to three words and `b` one word,
   heard as `set two two seven one`, keeps the exact reading, `a` =
   `"two two seven"` and `b` = `"one"` at `0.75`, where the twin
   `set two {a} {b}` gives `a` = `"two seven one"` and leaves `b` unfilled.
 - **Workaround**:
-  - Where a number slot ends its pattern, give it a `minWords` the spoken
-    digits always reach. The exact reading then fills the slot, and the
-    reading through the pair can at best tie it. With `heading` one to three
-    words wide, `set heading one two to base now` fires both commands.
-  - Do not end a pattern with an optional homophone literal, such as `?to`
-    or `?for`, in a grammar where another command starts with its
-    sound-alike.
   - Where the speaker says "to" before the number, write it into the pattern
     (`set heading to {heading}`). Adding that pattern beside
     `set heading {heading}` moves the hazard rather than removing it: it then
@@ -1487,6 +1525,18 @@ deliberate trade-offs rather than oversights.
   - For a command where a wrong digit is costly, set `requiresConfirmation`.
     Score and confidence floors do not separate the two readings, because a
     sound-alike match scores what an exact one does.
+  - Where a rescue went silent, read the entry's `soundAlikeFallback` in the
+    [session debug log](Documentation~/editor-testing.md#what-is-recorded):
+    an intent with a `countExact` of `0` is one only the reading through the
+    pairs returned. That is either a rescue the fallback dropped or the
+    reading that took another command's word, and the other intents listed
+    are the ones whose count it kept.
+    Said in an utterance of its own, `range to track one to four four` fires
+    with `track` = `"one two four four"`.
+  - Where a command fired early on part of an utterance costs more than the
+    wait, leave `eagerFlushOnCompleteMatch` off, its default: each buffer is
+    then parsed once, at the flush, with every word that arrived within
+    `bufferWindow`.
 
 ### Confidence of `-1.00` means "no data", not "zero confidence"
 
