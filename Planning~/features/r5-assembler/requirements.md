@@ -1,8 +1,8 @@
 ---
 type: requirements
 work: r5-assembler
-status: draft
-locked: <set at G1: the date and the human's word, quoted>
+status: locked
+locked: '2026-12-10, the human: "Lock it"'
 sources:
   - 'Planning~/design-docs/r5-recorder/design.md (locked 2026-12-10, "lock it"), backlog row r5-assembler'
   - Planning~/design-docs/r5-recorder/decisions/adr-0015-private-store.md, adr-0016-native-tap.md, adr-0018-pinned-detector-speech-bounds.md
