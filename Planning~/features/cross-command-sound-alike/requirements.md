@@ -1,8 +1,8 @@
 ---
 type: requirements
 work: cross-command-sound-alike
-status: draft
-locked: <set at G1: the date and the human's word, quoted>
+status: locked
+locked: 2026-12-10 "lock it"
 sources:
   - Planning~/design-docs/cross-command-sound-alike/design.md (locked 2026-12-10, "lock it")
   - Planning~/design-docs/cross-command-sound-alike/decisions/adr-0013-exact-extraction-fallback.md
