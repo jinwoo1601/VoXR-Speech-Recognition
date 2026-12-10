@@ -113,6 +113,7 @@ done
 cp "$HERE/UnityStub.cs" "$HERE/Program.cs" "$HERE/Check.cs" "$HERE/DocCheck.cs" \
    "$HERE/PlayerCheck.cs" "$HERE/Sweep.cs" "$HERE/Rig.csproj" \
    "$HERE/JoinedInput.cs" "$HERE/Joined.cs" "$HERE/JoinedScorer.cs" "$HERE/JoinedReport.cs" \
+   "$HERE/GrammarFile.cs" "$HERE/demo-grammar.json" \
    "$OUT/"
 if [ "$LAYER" = "recogniser" ]; then
   cp "$HERE/JoinedRecogniser.cs" "$HERE/BridgeNative.cs" "$HERE/ModelExtractor.cs" \

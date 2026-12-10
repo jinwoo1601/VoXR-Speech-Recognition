@@ -328,26 +328,21 @@ namespace VoXR
             // grammar generation can run before the model finishes loading.
             VoxrGrammarVocabulary.WarnOnUnknownWords(grammarJson, _model);
 
-            // VOSK has no grammar-swap API — we must free and recreate the recognizer.
-            if (_recognizer != IntPtr.Zero)
-            {
-                VoxrNative.vosk_recognizer_free(_recognizer);
-                _recognizer = IntPtr.Zero;
-            }
+            // VOSK has no grammar-swap API, so the recognizer is recreated. The new one is
+            // built before the old one is freed, so a refused grammar keeps the old one.
+            IntPtr recognizer = string.IsNullOrEmpty(grammarJson)
+                ? VoxrNative.vosk_recognizer_new(_model, _sampleRate)
+                : VoxrNative.vosk_recognizer_new_grm(_model, _sampleRate, grammarJson);
 
-            if (!string.IsNullOrEmpty(grammarJson))
-                _recognizer = VoxrNative.vosk_recognizer_new_grm(
-                    _model, _sampleRate, grammarJson);
-            else
-                _recognizer = VoxrNative.vosk_recognizer_new(_model, _sampleRate);
-
-            if (_recognizer == IntPtr.Zero)
+            if (recognizer == IntPtr.Zero)
             {
                 fireError?.Invoke(VoxrBridgeErrorCode.ModelLoadFailed,
-                    "vosk_recognizer_new failed during SetGrammar.");
+                    "vosk_recognizer_new failed during SetGrammar; the previous grammar is kept.");
                 return;
             }
 
+            VoxrNative.vosk_recognizer_free(_recognizer);
+            _recognizer = recognizer;
             ConfigureRecognizer();
         }
 

@@ -144,7 +144,7 @@ The complete C ABI is declared in `NativeBridge~/src/vosk_bridge.h`. All symbols
 | `int vosk_bridge_start_push()` | Starts a push-mode session — no capture backend; the caller supplies audio. Same return codes as `vosk_bridge_start`. |
 | `void vosk_bridge_stop()` | Stops the session and joins the recognition thread. The model stays loaded. |
 | `int vosk_bridge_reset()` | Clears recogniser state, restarting a running session in the mode it was already in. |
-| `int vosk_bridge_set_grammar(const char* grammar_json)` | Rebuilds the recogniser with a VOSK grammar (empty or `NULL` = free dictation). Rejected while running. |
+| `int vosk_bridge_set_grammar(const char* grammar_json)` | Rebuilds the recogniser with a VOSK grammar (empty or `NULL` = free dictation). Rejected while running. The new recogniser is built before the old one is freed, so when libvosk refuses the grammar the call returns `VOSK_BRIDGE_ERR_MODEL_LOAD_FAILED` and the previous grammar stays in use. |
 | `int vosk_bridge_push_audio(const float* samples, uint32_t count)` | Push mode only: writes pre-DSP 48 kHz mono float samples. Returns the sample count written (`0..count`), or a **negative** `VoskBridgeError` on misuse. |
 | `float vosk_bridge_get_input_level()` | Rolling ~300 ms RMS of pre-DSP audio, linear `0..1`; `0` when not running. |
 | `int vosk_bridge_has_result()` | Non-zero when a transcript is queued. **Exported but unused** — the managed layer polls `vosk_bridge_get_result` directly and never binds this symbol. |

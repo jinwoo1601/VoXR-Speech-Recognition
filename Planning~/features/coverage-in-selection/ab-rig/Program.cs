@@ -4,16 +4,23 @@
 // through them, so the before/after comparison is between two builds of shipped code rather
 // than between a model and a re-implementation. Two modes:
 //
-//   --grammar   print GenerateGrammarJson over the demo grammar. Used to validate the rig
+//   --grammar   print GenerateGrammarJson over the grammar. Used to validate the rig
 //               against the committed `grammar` pin in NativeBridge~/harness/expectations.json
 //               BEFORE any delta it reports is trusted.
 //   (default)   read one utterance per line from stdin, emit one TSV row per utterance:
 //                   <utterance> \t <resultCount> \t <intent>:<score>:<slots> | ...
 //
+// Every mode that builds a parser or prints the grammar runs on the compiled demo grammar
+// below, or, given --grammar-file <json> (issue-208-bench-inputs), on the grammar in that
+// file (GrammarFile.cs; demo-grammar.json beside this file is the demo grammar as one). The
+// flag is taken out of the arguments before any mode sees them. --check and --doccheck build
+// their own worlds and never use it; the --bench check verbs are handed it, but their known
+// values are the demo grammar's, so they pass only without the flag.
+//
 // With any mode that builds its parser here, `--sound-alike off` builds it with sound-alike
 // matching switched off; a stage whose parser has no such switch refuses it and exits 2.
 //
-// The grammar below is a transcription of Tests~/Runtime/DemoGrammar.cs, in set order
+// The demo grammar below is a transcription of Tests~/Runtime/DemoGrammar.cs, in set order
 // (weapons, navigation, common) with every set active — which is what
 // VoxrCommandRecogniser.Configure(slots, sets) + SetActiveSets(all) hands the parser.
 // Registration order is load-bearing: it is the final selection tie-break.
@@ -27,7 +34,7 @@ namespace AbRig
 {
     static class Program
     {
-        static VoxrSlotDefinition[] Slots() =>
+        internal static VoxrSlotDefinition[] DemoSlots() =>
             new[]
             {
                 new VoxrSlotDefinition(
@@ -52,7 +59,7 @@ namespace AbRig
                 VoxrSlotDefinition.NumberSequence("elevation", minWords: 1, maxWords: 2),
             };
 
-        static VoxrCommandDefinition[] Commands() =>
+        internal static VoxrCommandDefinition[] DemoCommands() =>
             new[]
             {
                 // --- weapons set ---
@@ -142,7 +149,7 @@ namespace AbRig
                 ),
             };
 
-        static string[] FollowUpWords()
+        internal static string[] FollowUpWords()
         {
             var words = new HashSet<string>(StringComparer.Ordinal);
             VoxrFollowUpVocabulary.AddPhraseWords(words, VoxrFollowUpVocabulary.DefaultConfirm);
@@ -157,14 +164,18 @@ namespace AbRig
         // the parser's own default. The switch is reached by reflection because this file also
         // compiles against revisions whose parser predates it, and there the argument is refused
         // rather than ignored, so an A/B can never compare two "off" arms that were not both off.
-        static VoxrCommandParser Parser(string[] args)
+        static VoxrCommandParser Parser(
+            string[] args,
+            VoxrSlotDefinition[] slots,
+            VoxrCommandDefinition[] commands
+        )
         {
             int at = Array.IndexOf(args, "--sound-alike");
             string mode = at < 0 ? "on" : at + 1 < args.Length ? args[at + 1] : "";
             if (mode == "on")
                 return new VoxrCommandParser(
-                    Slots(),
-                    Commands(),
+                    slots,
+                    commands,
                     VoxrCommandParser.DefaultCoverageWeight,
                     FollowUpWords()
                 );
@@ -177,8 +188,8 @@ namespace AbRig
             var ctor = typeof(VoxrCommandParser).GetConstructors()[0];
             var parameters = ctor.GetParameters();
             var argv = new object[parameters.Length];
-            argv[0] = Slots();
-            argv[1] = Commands();
+            argv[0] = slots;
+            argv[1] = commands;
             argv[2] = VoxrCommandParser.DefaultCoverageWeight;
             argv[3] = FollowUpWords();
             for (int i = 4; i < argv.Length; i++)
@@ -212,12 +223,41 @@ namespace AbRig
             int
         > BenchHook;
 
+        static (string[] Others, string Path) TakeGrammarFile(string[] args)
+        {
+            int at = Array.IndexOf(args, "--grammar-file");
+            if (at < 0)
+                return (args, null);
+            if (Array.LastIndexOf(args, "--grammar-file") != at)
+                throw new JoinedInput.Stop(2, "--grammar-file given twice");
+            if (at + 1 >= args.Length || args[at + 1].StartsWith("--", StringComparison.Ordinal))
+                throw new JoinedInput.Stop(2, "--grammar-file needs a value");
+            var rest = new List<string>(args);
+            rest.RemoveRange(at, 2);
+            return (rest.ToArray(), args[at + 1]);
+        }
+
         static int Main(string[] args)
         {
+            VoxrSlotDefinition[] slots;
+            VoxrCommandDefinition[] commands;
+            try
+            {
+                (args, string grammarFile) = TakeGrammarFile(args);
+                (slots, commands) =
+                    grammarFile == null ? (DemoSlots(), DemoCommands()) : GrammarFile.Load(grammarFile);
+            }
+            catch (JoinedInput.Stop stop)
+            {
+                foreach (string reason in stop.Lines)
+                    Console.Error.WriteLine("rig: " + reason);
+                return stop.Code;
+            }
+
             if (Array.IndexOf(args, "--grammar") >= 0)
             {
                 Console.Out.Write(
-                    VoxrCommandParser.GenerateGrammarJson(Slots(), Commands(), FollowUpWords())
+                    VoxrCommandParser.GenerateGrammarJson(slots, commands, FollowUpWords())
                 );
                 return 0;
             }
@@ -227,22 +267,22 @@ namespace AbRig
             // --grammar prints, which its guard compares with the pin before anything is scored.
             if (Array.IndexOf(args, "--joined") >= 0)
             {
-                var joinedParser = Parser(args);
+                var joinedParser = Parser(args, slots, commands);
                 if (joinedParser == null)
                     return 2;
                 return Joined.Run(
                     args,
                     joinedParser,
-                    VoxrCommandParser.GenerateGrammarJson(Slots(), Commands(), FollowUpWords()),
-                    Slots(),
-                    Commands()
+                    VoxrCommandParser.GenerateGrammarJson(slots, commands, FollowUpWords()),
+                    slots,
+                    commands
                 );
             }
 
             if (Array.IndexOf(args, "--check") >= 0)
             {
                 Check.Run();
-                return 0;
+                return GrammarFile.Check();
             }
 
             // --sweep: the exhaustive round-1 start-index sweep behind the "blocked / recovered"
@@ -250,7 +290,7 @@ namespace AbRig
             // -p:StartupObject=, which does not survive an incremental rebuild.
             if (Array.IndexOf(args, "--sweep") >= 0)
             {
-                Sweep.Run();
+                Sweep.Run(slots, commands);
                 return 0;
             }
 
@@ -277,9 +317,9 @@ namespace AbRig
                 }
                 return BenchHook(
                     args,
-                    VoxrCommandParser.GenerateGrammarJson(Slots(), Commands(), FollowUpWords()),
-                    Slots(),
-                    Commands()
+                    VoxrCommandParser.GenerateGrammarJson(slots, commands, FollowUpWords()),
+                    slots,
+                    commands
                 );
             }
 
@@ -296,7 +336,7 @@ namespace AbRig
             // above, to Bench's hook.
             if (Array.IndexOf(args, "--bench") >= 0)
             {
-                var benchParser = Parser(args);
+                var benchParser = Parser(args, slots, commands);
                 if (benchParser == null)
                     return 2;
                 var lines = new List<string>();
@@ -351,7 +391,7 @@ namespace AbRig
             // exact buffer whose verdict moved.
             if (Array.IndexOf(args, "--prefix-verdicts") >= 0)
             {
-                var pre = Parser(args);
+                var pre = Parser(args, slots, commands);
                 if (pre == null)
                     return 2;
                 var psb = new StringBuilder();
@@ -376,7 +416,7 @@ namespace AbRig
 
             if (Array.IndexOf(args, "--verdicts") >= 0)
             {
-                var eager = Parser(args);
+                var eager = Parser(args, slots, commands);
                 if (eager == null)
                     return 2;
                 var vsb = new StringBuilder();
@@ -407,7 +447,7 @@ namespace AbRig
                 return 0;
             }
 
-            var parser = Parser(args);
+            var parser = Parser(args, slots, commands);
             if (parser == null)
                 return 2;
             var sb = new StringBuilder();

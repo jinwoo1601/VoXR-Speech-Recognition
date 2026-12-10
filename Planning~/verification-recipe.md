@@ -3,6 +3,7 @@
 > On 2026-10-01 (branch `light-workspace-move`) this repository moved from `D:\Game Development` to `D:\Workspace`, and the host `VoXR TestGround` with it; the body's paths were updated in place, nothing else. The `NativeBridge~/build*` CMake caches still name the old source tree, which CMake refuses, so the next native build configures fresh: delete `NativeBridge~/build` before configuring — CMake 3.22 has no `--fresh`. *Edited 2026-10-14: a clause on the old Linux desktop cache dropped; the desktop harness now configures fresh into `build-windows/`.*
 > *2026-11-30, `full-check-script`:* `Planning~/host-run/full_check.py` runs the bindings below in one call from the tree root, and the project `CLAUDE.md` Full check line calls it. It runs binding 1 through `host_run.py` (that script's exit is passed through), fails on a `Tests` or `Tests.meta` leftover or a tracked change not in `HEAD`, and reads `git diff --name-only --no-renames <base>...HEAD` (`--base`, default `main`). When that diff touches `NativeBridge~/` or a source `confgen` links, it runs binding 2a and 2b. When it touches `Runtime/**.cs` or `Samples~/`, it runs binding 3 from the csproj listing below. A transcript mismatch is exit 3, a stop for the human, never a re-pin, and so is a diff that changes `NativeBridge~/harness/expectations.json`. 2b needs this tree's `NativeBridge~/vendor/` provisioned per `NativeBridge~/harness/README.md`, `## Provisioning a branch tree`. Binding 3's mutation check stays manual.
 > *2026-12-04, `bench-tidy`:* `full_check.py` also runs binding 2b when the diff touches `Tests~/Fixtures/audio/tts/`, the fixtures 2b's harness replays (2a stays on `NativeBridge~/` and the sources `confgen` links). Binding 3 is green only when `dotnet msbuild SamplesCompile.csproj -getItem:Compile` lists every `Samples~/**/*.cs` on disk, the cheap sanity check below run by the script, so a green that compiled no sample is red.
+> *2026-12-09, `r17-pw-null-recognizer`:* Unity 6000.3.7f1 is no longer installed, so the Android toolchain paths below, and `full_check.py`'s, now name 6000.4.7f1, on the human's ruling ("re-point full_check.py and the recipe to 6000.4.7f1 on this branch"). It ships the same cmake 3.22.1 and ninja 1.10.2, and its NDK r27c's clang (18.0.3, build 12470979) is the one that built the committed arm64 `.so`. Only the version in each path changed.
 
 # Verification bindings — VoXR Speech Recognition
 
@@ -20,19 +21,19 @@ What the `compile-check` agent runs, in this order. This is a bare UPM package �
    5. Recovery, the human's, after a killed script, a Unity timeout or an exit 3 naming `rest/`: with no Unity running and no run holding the lock, copy `rest/manifest.json` and `rest/packages-lock.json` over TG's `Packages/` files and `cmp` each, rename the tree's `Tests` back to `Tests~`, delete its new `.meta` and root `Tests.meta`, clear a stale `Temp/UnityLockfile`; never `git checkout` in TG.
 2. **NativeBridge (only when `NativeBridge~/` or a source `confgen` links (`NativeBridge~/harness/confgen/confgen.csproj`) changed):**
    a. **arm64 build:** CMake/Ninja build per *Building NativeBridge* below. Green = `libvosk-bridge.so` builds with no errors.
-   b. **Desktop harness (Windows-native, Git Bash, from the project root — MSVC from Visual Studio 2022 Community through CMake's "Visual Studio 17 2022" generator; the Unity 6000.3.7f1 Android SDK's `cmake.exe` by absolute path):** `(cd NativeBridge~ && ls -d 'C:/Program Files/Microsoft Visual Studio/2022/Community' 'C:/Program Files/Unity/Hub/Editor/6000.3.7f1/Editor/Data/PlaybackEngines/AndroidPlayer/SDK/cmake/3.22.1/bin/cmake.exe' >/dev/null && 'C:/Program Files/Unity/Hub/Editor/6000.3.7f1/Editor/Data/PlaybackEngines/AndroidPlayer/SDK/cmake/3.22.1/bin/cmake.exe' --preset windows-x64 '-DCMAKE_GENERATOR_INSTANCE=C:/Program Files/Microsoft Visual Studio/2022/Community' && 'C:/Program Files/Unity/Hub/Editor/6000.3.7f1/Editor/Data/PlaybackEngines/AndroidPlayer/SDK/cmake/3.22.1/bin/cmake.exe' --build --preset windows-x64 && dotnet build harness/confgen/confgen.csproj --artifacts-path build-confgen && dotnet build-confgen/bin/confgen/debug/confgen.dll --model vendor/vosk-model-small-en-us-0.15 --out vendor/overlaid/continuous-default --profile Automatic --mode Continuous && ./build-windows/bin/vosk-bridge-harness.exe --model vendor/overlaid/continuous-default --fixtures "../Tests~/Fixtures/audio/tts" --manifest harness/expectations.json)`. It runs in a subshell, so the shell stays at the project root. The leading `ls -d` fails naming any toolchain path that has moved; the two `cmake.exe` calls configure (preset `windows-x64`, pinned to the VS 2022 Community instance) and build Release; the harness then runs. No argument is one Git Bash path conversion rewrites, so the command behaves the same with or without `MSYS_NO_PATHCONV`. Green = exit 0 (52/52 fixture transcripts match the committed baseline); exit 1 = a transcript mismatch, which stops for the human's ruling and is never re-pinned; exit 2 = an operational error. One-time provisioning (gitignored `NativeBridge~/vendor/`: the pinned `vosk-win64-0.3.45` prebuilt + the small model) per `NativeBridge~/harness/README.md`; ratified as the standing check at Tier C's G2 (2026-07-30, design §12), its host Windows-native under Amendment A2 (`Planning~/design-docs/automated-verification.md` §0a).
+   b. **Desktop harness (Windows-native, Git Bash, from the project root — MSVC from Visual Studio 2022 Community through CMake's "Visual Studio 17 2022" generator; the Unity 6000.4.7f1 Android SDK's `cmake.exe` by absolute path):** `(cd NativeBridge~ && ls -d 'C:/Program Files/Microsoft Visual Studio/2022/Community' 'C:/Program Files/Unity/Hub/Editor/6000.4.7f1/Editor/Data/PlaybackEngines/AndroidPlayer/SDK/cmake/3.22.1/bin/cmake.exe' >/dev/null && 'C:/Program Files/Unity/Hub/Editor/6000.4.7f1/Editor/Data/PlaybackEngines/AndroidPlayer/SDK/cmake/3.22.1/bin/cmake.exe' --preset windows-x64 '-DCMAKE_GENERATOR_INSTANCE=C:/Program Files/Microsoft Visual Studio/2022/Community' && 'C:/Program Files/Unity/Hub/Editor/6000.4.7f1/Editor/Data/PlaybackEngines/AndroidPlayer/SDK/cmake/3.22.1/bin/cmake.exe' --build --preset windows-x64 && dotnet build harness/confgen/confgen.csproj --artifacts-path build-confgen && dotnet build-confgen/bin/confgen/debug/confgen.dll --model vendor/vosk-model-small-en-us-0.15 --out vendor/overlaid/continuous-default --profile Automatic --mode Continuous && ./build-windows/bin/vosk-bridge-harness.exe --model vendor/overlaid/continuous-default --fixtures "../Tests~/Fixtures/audio/tts" --manifest harness/expectations.json)`. It runs in a subshell, so the shell stays at the project root. The leading `ls -d` fails naming any toolchain path that has moved; the two `cmake.exe` calls configure (preset `windows-x64`, pinned to the VS 2022 Community instance) and build Release; the harness then runs. No argument is one Git Bash path conversion rewrites, so the command behaves the same with or without `MSYS_NO_PATHCONV`. Green = exit 0 (52/52 fixture transcripts match the committed baseline); exit 1 = a transcript mismatch, which stops for the human's ruling and is never re-pinned; exit 2 = an operational error. One-time provisioning (gitignored `NativeBridge~/vendor/`: the pinned `vosk-win64-0.3.45` prebuilt + the small model) per `NativeBridge~/harness/README.md`; ratified as the standing check at Tier C's G2 (2026-07-30, design §12), its host Windows-native under Amendment A2 (`Planning~/design-docs/automated-verification.md` §0a).
    c. **On a bridge ABI change:** the rebuilt arm64 `.so` must be committed to `Runtime/Plugins/Android/arm64-v8a/` (the `build.sh` copy step — the shipped plugin, not just the build output; a PR #51 review finding).
 3. **`Samples~` compile gate (run whenever `Runtime/` public API or any `Samples~/` source changes):** out-of-band `dotnet build` of `Runtime/**/*.cs` + `Samples~/**/*.cs`, per *Compiling Samples~* below. **This gate is the only thing in this project that compiles `Samples~` at all** — there is no `.asmdef` under `Samples~/` and the samples are not imported into the host project, so step 1 can be fully green while the shipped samples are broken by an API change. Green = `Build succeeded` / `0 Error(s)`. It does **not** need the Unity editor lock (it only reads `Library/ScriptAssemblies`), so it can run with the editor open.
 4. **Human-only (needs the Quest headset — report as deferred, never claim it):** on-device Quest verification for mic capture, MonoBehaviour lifecycle behavior, and any native-bridge change. `OnApplicationPause` is the only application-lifecycle hook (`OnApplication*`) this package implements (`Runtime/VoxrPushToTalkController.cs:188`); its *state machine* is covered by PlayMode tests under step 1, so what stays human is whether Android actually **delivers** the callback on doff/system-menu. There is no `OnApplicationFocus` handler anywhere in this package. This paragraph is permanent: Tier D (the automated headset rig that would have replaced most of it) was dropped at the 2026-08-11 G1 re-lock, so no `device-check` binding exists or is planned.
 
 ## Android Toolchain Paths
 
-All tools are inside the Unity 6000.3.7f1 installation:
+All tools are inside the Unity 6000.4.7f1 installation:
 
-- **NDK**: `C:\Program Files\Unity\Hub\Editor\6000.3.7f1\Editor\Data\PlaybackEngines\AndroidPlayer\NDK`
-- **Platform Tools (adb)**: `C:\Program Files\Unity\Hub\Editor\6000.3.7f1\Editor\Data\PlaybackEngines\AndroidPlayer\SDK\platform-tools`
-- **CMake**: `C:\Program Files\Unity\Hub\Editor\6000.3.7f1\Editor\Data\PlaybackEngines\AndroidPlayer\SDK\cmake\3.22.1\bin\cmake.exe`
-- **Ninja**: `C:\Program Files\Unity\Hub\Editor\6000.3.7f1\Editor\Data\PlaybackEngines\AndroidPlayer\SDK\cmake\3.22.1\bin\ninja.exe`
+- **NDK**: `C:\Program Files\Unity\Hub\Editor\6000.4.7f1\Editor\Data\PlaybackEngines\AndroidPlayer\NDK`
+- **Platform Tools (adb)**: `C:\Program Files\Unity\Hub\Editor\6000.4.7f1\Editor\Data\PlaybackEngines\AndroidPlayer\SDK\platform-tools`
+- **CMake**: `C:\Program Files\Unity\Hub\Editor\6000.4.7f1\Editor\Data\PlaybackEngines\AndroidPlayer\SDK\cmake\3.22.1\bin\cmake.exe`
+- **Ninja**: `C:\Program Files\Unity\Hub\Editor\6000.4.7f1\Editor\Data\PlaybackEngines\AndroidPlayer\SDK\cmake\3.22.1\bin\ninja.exe`
 
 ### Git Bash usage
 
@@ -40,10 +41,10 @@ From Git Bash, call the Android SDK's `.exe` tools by their `/c/…` path:
 
 ```bash
 # adb
-"/c/Program Files/Unity/Hub/Editor/6000.3.7f1/Editor/Data/PlaybackEngines/AndroidPlayer/SDK/platform-tools/adb.exe"
+"/c/Program Files/Unity/Hub/Editor/6000.4.7f1/Editor/Data/PlaybackEngines/AndroidPlayer/SDK/platform-tools/adb.exe"
 
 # logcat (filtered for vosk-bridge)
-"/c/Program Files/Unity/Hub/Editor/6000.3.7f1/Editor/Data/PlaybackEngines/AndroidPlayer/SDK/platform-tools/adb.exe" logcat -s "vosk-bridge:*" "Unity:*"
+"/c/Program Files/Unity/Hub/Editor/6000.4.7f1/Editor/Data/PlaybackEngines/AndroidPlayer/SDK/platform-tools/adb.exe" logcat -s "vosk-bridge:*" "Unity:*"
 ```
 
 A plain Git Bash rewrites `/`-prefixed arguments passed to a Windows program, so a device path such as `/sdcard/…` given to `adb` arrives mangled; prefix such a command with `MSYS_NO_PATHCONV=1` (Claude Code's Git Bash already sets it). CMake is in *Building NativeBridge* below and step 2b.
@@ -51,15 +52,15 @@ A plain Git Bash rewrites `/`-prefixed arguments passed to a Windows program, so
 ### Building NativeBridge
 
 ```bash
-CMAKE="/c/Program Files/Unity/Hub/Editor/6000.3.7f1/Editor/Data/PlaybackEngines/AndroidPlayer/SDK/cmake/3.22.1/bin/cmake.exe"
-NDK_WIN="C:/Program Files/Unity/Hub/Editor/6000.3.7f1/Editor/Data/PlaybackEngines/AndroidPlayer/NDK"
+CMAKE="/c/Program Files/Unity/Hub/Editor/6000.4.7f1/Editor/Data/PlaybackEngines/AndroidPlayer/SDK/cmake/3.22.1/bin/cmake.exe"
+NDK_WIN="C:/Program Files/Unity/Hub/Editor/6000.4.7f1/Editor/Data/PlaybackEngines/AndroidPlayer/NDK"
 
 "$CMAKE" -B "NativeBridge~/build" \
          -S "NativeBridge~" \
          -DCMAKE_TOOLCHAIN_FILE="$NDK_WIN/build/cmake/android.toolchain.cmake" \
          -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-27 -DANDROID_STL=c++_shared \
          -DCMAKE_BUILD_TYPE=Release \
-         -DCMAKE_MAKE_PROGRAM="C:/Program Files/Unity/Hub/Editor/6000.3.7f1/Editor/Data/PlaybackEngines/AndroidPlayer/SDK/cmake/3.22.1/bin/ninja.exe" \
+         -DCMAKE_MAKE_PROGRAM="C:/Program Files/Unity/Hub/Editor/6000.4.7f1/Editor/Data/PlaybackEngines/AndroidPlayer/SDK/cmake/3.22.1/bin/ninja.exe" \
          -G Ninja
 
 "$CMAKE" --build "NativeBridge~/build" --config Release -j 4
