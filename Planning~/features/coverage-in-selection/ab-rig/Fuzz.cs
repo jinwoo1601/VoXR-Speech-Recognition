@@ -55,6 +55,9 @@ namespace AbRig
         {
             internal long Utterances;
             internal long Grammars;
+            internal long Patterns;
+            internal long PatternsLedByASlot;
+            internal long PatternsLedByAnOptional;
             internal long Triggered;
             internal long InvariantViolations;
             internal long InvariantViolationsParseLevel;
@@ -114,6 +117,17 @@ namespace AbRig
                 {
                     world = NewWorld(rng);
                     f.Grammars++;
+                    foreach (var command in world.Commands)
+                    {
+                        foreach (var pattern in command.Patterns)
+                        {
+                            f.Patterns++;
+                            if (pattern[0].StartsWith("{", StringComparison.Ordinal))
+                                f.PatternsLedByASlot++;
+                            if (pattern[0].StartsWith("?", StringComparison.Ordinal) || pattern[0].StartsWith("{?", StringComparison.Ordinal))
+                                f.PatternsLedByAnOptional++;
+                        }
+                    }
                 }
 
                 string utterance = NewUtterance(rng, world);
@@ -127,6 +141,9 @@ namespace AbRig
 
             Print("utterances", f.Utterances);
             Print("grammars", f.Grammars);
+            Print("patterns", f.Patterns);
+            Print("patterns_led_by_a_slot", f.PatternsLedByASlot);
+            Print("patterns_led_by_an_optional", f.PatternsLedByAnOptional);
             Print("triggered", f.Triggered);
             Print("invariant_violations", f.InvariantViolations);
             Print("invariant_violations_parse_level", f.InvariantViolationsParseLevel);
@@ -491,28 +508,35 @@ namespace AbRig
         {
             var elements = new List<string>();
             var used = new HashSet<int>();
+            bool anyRequired = false;
             int length = rng.Next(1, 5);
             for (int e = 0; e < length; e++)
             {
                 double roll = rng.NextDouble();
-                if (e > 0 && roll < 0.35 && used.Count < slots.Count)
+                if (roll < 0.35 && used.Count < slots.Count)
                 {
                     int s;
                     do
                         s = rng.Next(slots.Count);
                     while (used.Contains(s));
                     used.Add(s);
-                    elements.Add(rng.NextDouble() < 0.15 ? "{?s" + s + "}" : "{s" + s + "}");
+                    bool optional = rng.NextDouble() < 0.15;
+                    elements.Add(optional ? "{?s" + s + "}" : "{s" + s + "}");
+                    anyRequired |= !optional;
                 }
-                else if (e > 0 && roll < 0.5)
+                else if (roll < 0.5)
                 {
                     elements.Add("?" + Word(rng));
                 }
                 else
                 {
                     elements.Add(Word(rng));
+                    anyRequired = true;
                 }
             }
+            // A pattern of optionals alone is outside what this verb measures.
+            if (!anyRequired)
+                elements.Add(Word(rng));
             return elements.ToArray();
         }
 
@@ -603,8 +627,6 @@ namespace AbRig
                     words.Add(element);
                 }
             }
-            if (words.Count == 0)
-                words.Add(pattern[0].Trim('{', '}', '?'));
             return words;
         }
 
