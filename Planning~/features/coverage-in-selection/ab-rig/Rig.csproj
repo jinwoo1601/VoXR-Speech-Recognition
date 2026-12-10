@@ -9,13 +9,18 @@
     <!-- Entry points. PREFER THE FLAGS: -p:StartupObject= does not survive an
          incremental rebuild, which yields false greens. Dispatch from Program instead:
            (default)              the issue #65 A/B replay
-           flag grammar           print GenerateGrammarJson over the demo grammar
+           flag grammar           print GenerateGrammarJson over the grammar
+           flag grammar-file F    beside a flag that builds a parser or prints the grammar: the
+                                  grammar in JSON file F (GrammarFile; issue-208-bench-inputs)
+                                  in place of the demo grammar; taken out of the arguments
+                                  before any flag is read; check and doccheck never read it,
+                                  and the bench check verbs pass only on the demo grammar
            flag joined            the joined-rig mode, score or report (feat-joined-rig-parser);
                                   score takes the layer option, parser (the default) or
                                   recogniser (feat-joined-rig-recogniser; a recogniser stage),
                                   or drive-check (feat-joined-rig-recogniser; a recogniser stage),
                                   or timing (feat-joined-rig-recogniser; schema-2 dump positions)
-           flag check             its self-test
+           flag check             its self-test, then the grammar file's known-value checks
            flag sweep             the start-index sweep behind the blocked/recovered figure
            flag doccheck          the issue #83 documentation pin
            flag bench             time and allocation per Parse over the utterances on stdin,

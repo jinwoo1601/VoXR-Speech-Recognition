@@ -197,7 +197,7 @@ namespace AbRig
             );
             if (h.Profile != null)
                 Line(
-                    "- Harness pin: a copy of the committed pin, gain and modelConf replaced by this run's"
+                    "- Harness pin: a copy of the run's pin (--pin), gain and modelConf replaced by this run's"
                 );
             Line("- Grammar: `" + Joined.JsonArray(h.Grammar) + "`");
             var staged = new List<string>();
