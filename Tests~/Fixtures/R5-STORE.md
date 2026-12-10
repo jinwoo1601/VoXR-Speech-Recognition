@@ -120,18 +120,18 @@ Each prompt has one of `text` (a phrase, shown as one line), `segments` (the spl
 
 It refuses the store, exits 2, names the file and writes nothing when:
 
-- a WAV in a session folder is not in that session's log, or a logged WAV is missing;
-- a take file's SHA-256 differs from its line in `sha256.txt`, or a take file has no line there;
+- a WAV in a session folder is not in that session's log, a logged WAV is missing, or a WAV is logged twice;
+- a take file's SHA-256 differs from its line in `sha256.txt`, a take file has no line there, or a line names a file not in the folder;
 - a WAV's sample count differs from its record's `samples`;
 - a WAV is not 48 kHz mono 16-bit PCM;
 - a session's `promptsSha256` differs from the prompt list's;
-- a log line is not valid JSON, lacks a key of its record, or breaks a rule in the tables above;
+- a log line is not valid JSON, lacks a key of its record, or breaks a rule in the tables above (`capture` must be exactly the object the header table shows); a key the tables do not name is accepted and ignored;
 - a speaker has no entry in `speakers.json`;
-- a review entry names a file not in the store.
+- a review entry names a file not in the store, names a file twice, carries a key other than `file`, `speech` and `note`, or gives spans that are not ascending inside the take.
 
 ## Chosen takes
 
-For each (speaker, condition, prompt), the chosen take is the newest take with status `ok` and neither overflow flag; newest means the latest session `started`, then the highest take number. A (speaker, condition, prompt) with no such take has no case; the assembler prints it as `missing:` and never fills it.
+For each (speaker, condition, prompt), the chosen take is the newest take with status `ok` and neither overflow flag; newest means the latest session `started`, then the highest take number. A (speaker, condition, prompt) with no such take has no case; the assembler prints it as `missing: <speaker> <condition> <prompt>` and never fills it.
 
 ## Speech bounds: the pinned detector
 
@@ -179,7 +179,7 @@ Each case:
 Beside the manifest the assembler writes:
 
 - `<out>/replay/`: a copy of every chosen take, under its own basename, and no other WAV. It is the harness's `--fixtures` folder, which the harness reads flat.
-- `<out>/pin.json`: the store's harness manifest and pin. The assembler writes `gain`, `grammar`, `libvosk` and `modelConf` from the committed `NativeBridge~/harness/expectations.json` and one `{"file": "<basename>"}` per case. A baseline run of the harness (below) adds each case's `expectedFinals` and front-end pins from the desktop replay of the store's own takes. The assembler leaves an existing `pin.json` untouched when its regime keys and case list already match, so a re-run keeps the baseline; otherwise it rewrites it and says the baseline must be run again. This pin lives in the store, never in the repo, and is no re-pin of the committed `expectations.json`.
+- `<out>/pin.json`: the store's harness manifest and pin. The assembler writes `gain`, `grammar`, `libvosk` and `modelConf` from the committed `NativeBridge~/harness/expectations.json` and one `{"file": "<basename>"}` per case. A baseline run of the harness (below) adds each case's `expectedFinals` and front-end pins from the desktop replay of the store's own takes. The assembler leaves an existing `pin.json` untouched when its regime keys and case list already match, so a re-run keeps the baseline; otherwise it rewrites it and says the baseline must be run again. Until the baseline has run, the harness replays nothing against it and the rig refuses it (`ReadPin` needs `_comment` and each case's `expectedFinals`, which only `--write-baseline` writes). This pin lives in the store, never in the repo, and is no re-pin of the committed `expectations.json`.
 
 ## The human's run order
 
@@ -201,8 +201,8 @@ Paths below are the human's store; run from the package repo's root in Git Bash,
      --ref-a WORKTREE --ref-b WORKTREE --manifest D:/Workspace/VoXR-R5-store/corpus/manifest.json \
      --pin D:/Workspace/VoXR-R5-store/corpus/pin.json --out .scratch/r5-pilot
    ```
-5. **Agreement.** `py Tests~/Fixtures/assemble.py --agreement D:/Workspace/VoXR-R5-store` prints, for each chosen take, the device's live finals beside the desktop replay's from the pin, names both libvosk builds, and counts agreements and disagreements. It is a report, never a gate, and exits 0 whatever it finds.
+5. **Agreement.** `py Tests~/Fixtures/assemble.py --agreement D:/Workspace/VoXR-R5-store` prints, for each chosen take, the device's live finals beside the desktop replay's from the pin, names both libvosk builds, and counts agreements and disagreements. A take agrees when the two ordered lists of finals are equal. It is a report, never a gate, and exits 0 whatever the comparison finds; it exits 2 only on a store the assembler refuses or a missing pin.
 
 ## The test store
 
-`py Tests~/Fixtures/assemble.py --make-test-store .scratch/r5/store` builds a synthetic store from the committed TTS fixtures for the proofs, and writes only under `.scratch/`. Each take is a TTS case with its lead padded to 0.5 s before the cue and a seeded noise floor near -60 dBFS added, so the detector has a real floor. `py Tests~/Fixtures/assemble.py --self-check` checks the assembler against it.
+`py Tests~/Fixtures/assemble.py --make-test-store .scratch/r5/store` builds a synthetic store from the committed TTS fixtures for the proofs, and writes only under `.scratch/`. Each take is a TTS case with its lead padded to 0.5 s before the cue and a seeded noise floor near -60 dBFS added, so the detector has a real floor. S01 is a pilot speaker (sessions `S01-quiet-1` and `S01-quiet-2`, with a retake, an overflowed newest take and a prompt with no ok take); S02 is a sealed campaign speaker (`S02-quiet-1`, with one take crafted for each flag reason). `py Tests~/Fixtures/assemble.py --self-check` checks the assembler against it, and `bash Planning~/features/r5-assembler/prove.sh` runs every Run proof of the requirements.
