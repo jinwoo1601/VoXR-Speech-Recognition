@@ -31,7 +31,7 @@
 - A11: binding 3 is green, with 7 of 7 samples compiled.
 - A12: the probe compiles as three assemblies. It fails CS0122 without its `InternalsVisibleTo` line.
 - The independent review rejected a80f624 on one race: destroy's `Clear` armed the tap for a moment. `e00fb37` fixes it, and the re-review accepts it. It also judged A4, A9, A10, A12 and A14 PASS.
-- Not run, held: the full check, which needs the Unity Editor (the standing stop), and A13 on a Quest.
+- The full check is green on cf20418, the merge of origin/main, run once the human said the Editor was free. A13, the Quest check, is held.
 
 **Look-list.** Listening to the probe's WAV is A13 itself. Beyond that, a glance at `samplesPerSecond` in the probe's JSON (about 48000) shows whether AudioRecord delivered a full rate while the tap was armed.
 
