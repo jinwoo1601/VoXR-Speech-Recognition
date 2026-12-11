@@ -2,7 +2,7 @@
 # Purpose:  The full check: host_run.py, then the gates the diff calls for
 # Layer:    Planning~.host-run
 # Owns:     (script, no public types)
-# Depends:  Planning~/host-run/host_run.py (run, not imported)
+# Depends:  Planning~/host-run/host_run.py, D:/Workspace/harness/plugins/harness/scripts/run.py (both run, not imported)
 # ============================================================================
 import json
 import os
@@ -13,6 +13,7 @@ import xml.etree.ElementTree as ElementTree
 from collections import namedtuple
 
 BASH = "C:/Program Files/Git/bin/bash.exe"
+RUN = "D:/Workspace/harness/plugins/harness/scripts/run.py"
 BASE_DEFAULT = "main"
 TAIL_LINES = 30
 GREEN, RED, STOP = "green", "red", "stop"
@@ -56,6 +57,10 @@ SAMPLES_DIR = f"{TREE}/.scratch/samples-compile"
 Gate = namedtuple("Gate", "name trigger run")
 
 
+class Refused(Exception):
+    pass
+
+
 def out(line):
     print(line, flush=True)
 
@@ -94,6 +99,16 @@ def run_logged(argv, log, cwd=TREE):
     done = subprocess.run(argv, cwd=cwd, capture_output=True, encoding="utf-8", errors="replace")
     with open(log, "a", encoding="utf-8") as f:
         f.write(f"$ {' '.join(argv)}\n{done.stdout}{done.stderr}exit {done.returncode}\n")
+    return done
+
+
+def run_heavy(argv, log, cwd=TREE):
+    done = run_logged([sys.executable, RUN, "--", *argv], log, cwd)
+    lines = done.stdout.splitlines(keepends=True)
+    refused = [line.strip() for line in lines if line.startswith("run: refused")]
+    if refused:
+        raise Refused(refused[0])
+    done.stdout = "".join(line for line in lines if not line.startswith("run: "))
     return done
 
 
@@ -163,7 +178,7 @@ def native_arm64(log, paths=()):
         pass
     if os.path.lexists(so):
         return RED, f"{SO} from an earlier build not removed"
-    done = run_logged([BASH, "-e", "-c", ARM64_BLOCK], log)
+    done = run_heavy([BASH, "-e", "-c", ARM64_BLOCK], log)
     if done.returncode != 0:
         return RED, f"build exit {done.returncode}"
     if not os.path.isfile(so):
@@ -187,10 +202,10 @@ def native_desktop(log, paths=(), prefix=DESKTOP_PREFIX, harness=DESKTOP_HARNESS
     missing = [name for name, present in VENDOR if not present(f"{vendor}/{name}")]
     if missing:
         return RED, f"NativeBridge~/vendor/ lacks {', '.join(missing)}; provision it per {PROVISIONING}"
-    done = run_logged([BASH, "-c", prefix], log)
+    done = run_heavy([BASH, "-c", prefix], log)
     if done.returncode != 0:
         return RED, f"build chain exit {done.returncode}"
-    done = run_logged([BASH, "-c", harness], log)
+    done = run_heavy([BASH, "-c", harness], log)
     report = parse_json(done.stdout)
     if not isinstance(report, dict):
         report = {}
@@ -228,7 +243,7 @@ def samples(log, paths=()):
     os.makedirs(SAMPLES_DIR, exist_ok=True)
     with open(f"{SAMPLES_DIR}/SamplesCompile.csproj", "w", encoding="utf-8", newline="\n") as f:
         f.write(listing)
-    done = run_logged(["dotnet", "build", "SamplesCompile.csproj", "-v", "m", "-nologo"], log, SAMPLES_DIR)
+    done = run_heavy(["dotnet", "build", "SamplesCompile.csproj", "-v", "m", "-nologo"], log, SAMPLES_DIR)
     lines = [line.strip() for line in (done.stdout + done.stderr).splitlines()]
     succeeded = any(line.startswith("Build succeeded") for line in lines)
     if not (done.returncode == 0 and succeeded and "0 Error(s)" in lines):
@@ -301,6 +316,8 @@ def run_gates(chosen, paths=()):
             kind, detail = gate.run(log, paths)
         except OSError as error:
             kind, detail = RED, f"could not run ({error})"
+        except Refused as refusal:
+            kind, detail = RED, str(refusal)
         out(f"{gate.name}: {LABELS[kind]} — {detail}")
         if kind != GREEN:
             out(f"{gate.name}: last {TAIL_LINES} lines of {log}")
