@@ -126,12 +126,14 @@
       "Bash(python3 \"D:/Workspace/harness/plugins/harness/scripts/state.py\":*)",
       "Bash(python3 \"D:/Workspace/harness/plugins/harness/scripts/kernel.py\":*)",
       "Bash(python3 \"D:/Workspace/harness/plugins/harness-unity/scripts/meta_check.py\":*)",
+      "Bash(python3 \"D:/Workspace/harness/plugins/harness-unity/scripts/unity_slot.py\":*)",
       "Bash(py \"D:/Workspace/harness/plugins/harness/scripts/land.py\":*)",
       "Bash(py \"D:/Workspace/harness/plugins/harness/scripts/write.py\":*)",
       "Bash(py \"D:/Workspace/harness/plugins/harness/scripts/run.py\":*)",
       "Bash(py \"D:/Workspace/harness/plugins/harness/scripts/state.py\":*)",
       "Bash(py \"D:/Workspace/harness/plugins/harness/scripts/kernel.py\":*)",
-      "Bash(py \"D:/Workspace/harness/plugins/harness-unity/scripts/meta_check.py\":*)"
+      "Bash(py \"D:/Workspace/harness/plugins/harness-unity/scripts/meta_check.py\":*)",
+      "Bash(py \"D:/Workspace/harness/plugins/harness-unity/scripts/unity_slot.py\":*)"
     ],
     "deny": [
       "EnterWorktree",
