@@ -105,9 +105,10 @@ def run_logged(argv, log, cwd=TREE):
 def run_heavy(argv, log, cwd=TREE):
     done = run_logged([sys.executable, RUN, "--", *argv], log, cwd)
     lines = done.stdout.splitlines(keepends=True)
-    refused = [line.strip() for line in lines if line.startswith("run: refused")]
-    if refused:
-        raise Refused(refused[0])
+    # Only a `run: exit` line shows run.py ran the command, so a crash is never read as its exit.
+    if not any(line.startswith("run: exit") for line in lines):
+        refused = [line.strip() for line in lines if line.startswith("run: refused")]
+        raise Refused(refused[0] if refused else f"run.py exit {done.returncode} without running the command")
     done.stdout = "".join(line for line in lines if not line.startswith("run: "))
     return done
 
