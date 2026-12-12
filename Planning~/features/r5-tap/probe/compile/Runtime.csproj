@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="Common.props" />
+  <PropertyGroup>
+    <AssemblyName>Jinwoo1601.VoXR.Runtime</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="$(PkgRoot)/Runtime/**/*.cs" />
+  </ItemGroup>
+</Project>

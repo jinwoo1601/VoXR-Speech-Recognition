@@ -27,6 +27,7 @@ set(BRIDGE_SOURCES
 set(BRIDGE_HEADERS
     src/vosk_bridge.h
     src/ring_buffer.h
+    src/tap.h
     src/result_queue.h
     src/audio_capture.h
     src/audio_capture_${VOSK_BRIDGE_CAPTURE}.h
@@ -151,5 +152,6 @@ endif()
 
 option(VOSK_BRIDGE_BUILD_HARNESS "Build the WAV->transcript harness CLI (desktop preset)" OFF)
 if(VOSK_BRIDGE_BUILD_HARNESS)
+    target_compile_definitions(vosk-bridge PUBLIC VOSK_BRIDGE_TEST_SEAMS)
     add_subdirectory(harness)
 endif()

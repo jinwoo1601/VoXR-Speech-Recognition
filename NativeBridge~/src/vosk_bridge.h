@@ -97,6 +97,48 @@ VOSK_BRIDGE_EXPORT int vosk_bridge_set_partial_timing(int enabled);
 VOSK_BRIDGE_EXPORT int vosk_bridge_take_partial_timings(int64_t* out_off_ns, int64_t* out_on_ns,
                                                         int capacity);
 
+// Internal, for the R5 recorder only (adr-0016), not public API: the tap copies
+// every chunk entering the ring buffer, captured or pushed, pre-DSP 48 kHz mono
+// float, on the producer thread. Dormant unless armed: disarmed it costs one
+// flag check and copies nothing. Armed it copies without a lock, an allocation
+// or a blocking call. It holds 262144 samples (about 5.5 s); drain it often.
+//
+// Two sticky flags, each cleared only by the next arm. tap_overflowed: the tap
+// filled undrained, so it took nothing more and what drains is a gapless prefix
+// of the armed span. ring_overflowed: the ring buffer lapped its reader while
+// armed, so recognition skipped audio near or inside the take; it is independent of the
+// ring-overflow error result the recognition thread queues. Read both after
+// the last drain. A take with either flag set is invalid.
+//
+// Lifecycle: the tap does not depend on the bridge's. Arm works in any state,
+// before init included. init, start, start_push, stop and reset leave the armed
+// state, the flags and undrained samples as they were (reset's restart discards
+// the ring's unread samples, which the tap already holds). destroy, initialised
+// or not, disarms the tap and discards its samples and flags. The tap is static
+// storage: nothing is allocated or freed.
+//
+// Threads: arm, disarm and drain are the consumer's, called by one thread at a
+// time, except that disarm may overlap a drain. destroy must not overlap a drain.
+
+// Discards undrained samples, clears both flags, then arms. Returns OK.
+VOSK_BRIDGE_EXPORT int  vosk_bridge_tap_arm(void);
+// On return nothing more enters the tap. Undrained samples and the flags stay.
+VOSK_BRIDGE_EXPORT void vosk_bridge_tap_disarm(void);
+// Moves up to capacity samples, oldest first, into out and returns how many.
+// Works armed or disarmed; 0 for a null out or capacity <= 0.
+VOSK_BRIDGE_EXPORT int  vosk_bridge_tap_drain(float* out, int capacity);
+VOSK_BRIDGE_EXPORT int  vosk_bridge_tap_is_armed(void);
+VOSK_BRIDGE_EXPORT int  vosk_bridge_tap_overflowed(void);
+VOSK_BRIDGE_EXPORT int  vosk_bridge_tap_ring_overflowed(void);
+
+#if defined(VOSK_BRIDGE_TEST_SEAMS)
+// Desktop test builds only (tap-check): writes count (<= the ring's capacity)
+// samples through the capture backends' producer call, which overwrites the
+// oldest unread samples on overflow instead of pacing like push_audio. Push
+// mode only; -VOSK_BRIDGE_ERR_NOT_RUNNING otherwise.
+VOSK_BRIDGE_EXPORT int vosk_bridge_test_write_unpaced(const float* samples, uint32_t count);
+#endif
+
 // Status
 VOSK_BRIDGE_EXPORT int vosk_bridge_is_running();
 VOSK_BRIDGE_EXPORT int vosk_bridge_is_initialised();

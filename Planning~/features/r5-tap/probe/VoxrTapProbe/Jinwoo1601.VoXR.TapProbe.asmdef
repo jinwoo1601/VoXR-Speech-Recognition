@@ -1,0 +1,16 @@
+{
+    "name": "Jinwoo1601.VoXR.TapProbe",
+    "rootNamespace": "",
+    "references": [
+        "Jinwoo1601.VoXR.Runtime"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": false,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

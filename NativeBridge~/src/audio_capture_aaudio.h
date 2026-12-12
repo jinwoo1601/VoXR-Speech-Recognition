@@ -3,7 +3,7 @@
 
 #include <aaudio/AAudio.h>
 #include <atomic>
-#include "ring_buffer.h"
+#include "tap.h"
 
 // AAudio microphone capture.
 // Captures at 48 kHz float32 mono via the callback model.
@@ -15,7 +15,7 @@ public:
 
     // Start capturing audio into the given ring buffer.
     // Returns VOSK_BRIDGE_OK on success, or an error code.
-    int Start(RingBuffer<float>* ring_buffer);
+    int Start(TappedRing* ring_buffer);
 
     // Stop capturing and close the stream.
     void Stop();
@@ -31,7 +31,7 @@ private:
         AAudioStream* stream, void* user_data, aaudio_result_t error);
 
     AAudioStream* stream_;
-    RingBuffer<float>* ring_buffer_;
+    TappedRing* ring_buffer_;
     std::atomic<bool> running_;
     std::atomic<bool> error_occurred_;
     std::atomic<uint32_t> callback_count_{0};
