@@ -1,0 +1,192 @@
+{
+  "name": "r5-pilot",
+  "prompts": [
+    {
+      "id": "launch_one_missiles_target_hotel_one",
+      "text": "launch one missiles target hotel one",
+      "expectedIntent": "launch_weapon",
+      "expectedSlots": [
+        {
+          "name": "quantity",
+          "value": "one"
+        },
+        {
+          "name": "weapon",
+          "value": "missiles"
+        },
+        {
+          "name": "target",
+          "value": "hotel one"
+        }
+      ],
+      "expectedTranscript": "launch one missiles target hotel one"
+    },
+    {
+      "id": "cease_fire",
+      "text": "cease fire",
+      "expectedIntent": "cease_fire",
+      "expectedSlots": [],
+      "expectedTranscript": "cease fire"
+    },
+    {
+      "id": "resume_fire",
+      "text": "resume fire",
+      "expectedIntent": "resume_fire",
+      "expectedSlots": [],
+      "expectedTranscript": "resume fire"
+    },
+    {
+      "id": "approach_target_alpha_one",
+      "text": "approach target alpha one",
+      "expectedIntent": "approach_target",
+      "expectedSlots": [
+        {
+          "name": "target",
+          "value": "alpha one"
+        }
+      ],
+      "expectedTranscript": "approach target alpha one"
+    },
+    {
+      "id": "fall_back_from_target_bravo_two",
+      "text": "fall back from target bravo two",
+      "expectedIntent": "retreat_from_target",
+      "expectedSlots": [
+        {
+          "name": "target",
+          "value": "bravo two"
+        }
+      ],
+      "expectedTranscript": "fall back from target bravo two"
+    },
+    {
+      "id": "switch_to_navigation",
+      "text": "switch to navigation",
+      "expectedIntent": "mode_navigation",
+      "expectedSlots": [],
+      "expectedTranscript": "switch to navigation"
+    },
+    {
+      "id": "navigation_mode",
+      "text": "navigation mode",
+      "expectedIntent": "mode_navigation",
+      "expectedSlots": [],
+      "expectedTranscript": "navigation mode"
+    },
+    {
+      "id": "enable_all",
+      "text": "enable all",
+      "expectedIntent": "mode_all",
+      "expectedSlots": [],
+      "expectedTranscript": "enable all"
+    },
+    {
+      "id": "disable_all",
+      "text": "disable all",
+      "expectedIntent": "mode_disable",
+      "expectedSlots": [],
+      "expectedTranscript": "disable all"
+    },
+    {
+      "id": "fire_two_torpedoes_at_bravo_two",
+      "text": "fire two torpedoes at bravo two",
+      "expectedIntent": "launch_weapon",
+      "expectedSlots": [
+        {
+          "name": "quantity",
+          "value": "two"
+        },
+        {
+          "name": "weapon",
+          "value": "torpedoes"
+        },
+        {
+          "name": "target",
+          "value": "bravo two"
+        }
+      ],
+      "expectedTranscript": "fire two torpedoes at bravo two"
+    },
+    {
+      "id": "launch_jackals_target_hotel_two",
+      "text": "launch jackals target hotel two",
+      "expectedIntent": "launch_weapon",
+      "expectedSlots": [
+        {
+          "name": "weapon",
+          "value": "jackal"
+        },
+        {
+          "name": "target",
+          "value": "hotel two"
+        }
+      ],
+      "expectedTranscript": "launch jackals target hotel two"
+    },
+    {
+      "id": "set_heading_two_seven_zero",
+      "text": "set heading two seven zero",
+      "expectedIntent": "set_heading",
+      "expectedSlots": [
+        {
+          "name": "heading",
+          "value": "two seven zero"
+        }
+      ],
+      "expectedTranscript": "set heading two seven zero"
+    },
+    {
+      "id": "switch_to_weapons",
+      "text": "switch to weapons",
+      "expectedIntent": "mode_weapons",
+      "expectedSlots": [],
+      "expectedTranscript": "switch to weapons"
+    },
+    {
+      "id": "filler_launch_three_torpedoes_target_alpha_three",
+      "text": "okay so launch three torpedoes target alpha three",
+      "expectedIntent": "launch_weapon",
+      "expectedSlots": [
+        {
+          "name": "quantity",
+          "value": "three"
+        },
+        {
+          "name": "weapon",
+          "value": "torpedoes"
+        },
+        {
+          "name": "target",
+          "value": "alpha three"
+        }
+      ],
+      "expectedTranscript": ""
+    },
+    {
+      "id": "split_close_distance_safe_range_target_hotel_one",
+      "segments": [
+        "close distance safe range",
+        "target hotel one"
+      ],
+      "expectedIntent": "set_distance_named",
+      "expectedSlots": [
+        {
+          "name": "range",
+          "value": "safe range"
+        },
+        {
+          "name": "target",
+          "value": "hotel one"
+        }
+      ],
+      "expectedTranscript": ""
+    },
+    {
+      "id": "silence_negative",
+      "silenceSeconds": 3.0,
+      "expectedIntent": "",
+      "expectedSlots": [],
+      "expectedTranscript": ""
+    }
+  ]
+}

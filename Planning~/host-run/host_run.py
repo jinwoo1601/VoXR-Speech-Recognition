@@ -1,34 +1,30 @@
 # ============================================================================
-# Purpose:  Commands 1-2 bracket: host lock, repoint, Unity test runs, restore
+# Purpose:  Commands 1-2 bracket: Unity slot, repoint, Unity test runs, restore
 # Layer:    Planning~.host-run
 # Owns:     (script, no public types)
-# Depends:  (none)
+# Depends:  D:/Workspace/harness/plugins/harness-unity/scripts/unity_slot.py (run, not imported)
 # ============================================================================
 import json
-import msvcrt
 import os
 import subprocess
 import sys
 import time
 import xml.etree.ElementTree as ElementTree
-from datetime import datetime, timezone
 
 HUB = "D:/Workspace/VoXR-Speech-Recognition"
 TG = "D:/Workspace/VoXR TestGround"
 UNITY = "C:/Program Files/Unity/Hub/Editor/6000.4.7f1/Editor/Unity.exe"
-WAIT_DEFAULT = 360
+UNITY_SLOT = "D:/Workspace/harness/plugins/harness-unity/scripts/unity_slot.py"
+IN_SLOT = "VOXR_HOST_RUN_IN_SLOT"
 UNITY_TIMEOUT = 360
 KILL_WAIT = 60
-POLL_SECONDS = 2
 PACKAGE = "com.jinwoo1601.voxr"
 PLATFORMS = ("EditMode", "PlayMode")
 PACKAGE_FILES = ("manifest.json", "packages-lock.json")
 COUNT_KEYS = ("total", "passed", "failed", "inconclusive")
 
 TREE = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))).replace("\\", "/")
-HL = f"{HUB}/.scratch/host-lock"
-REST = f"{HL}/rest"
-OWNER = f"{HL}/owner"
+REST = f"{HUB}/.scratch/host-run/rest"
 RES = f"{TREE}/.scratch/test-results"
 TESTS_TILDE = f"{TREE}/Tests~"
 TESTS = f"{TREE}/Tests"
@@ -90,27 +86,23 @@ def git(*args):
 
 def parse_args(argv):
     platforms = []
-    options = {}
+    target = None
     index = 0
     while index < len(argv):
         arg = argv[index]
         if arg in PLATFORMS and arg not in platforms:
             platforms.append(arg)
-        elif arg in ("--filter", "--wait") and arg not in options and index + 1 < len(argv):
+        elif arg == "--filter" and target is None and index + 1 < len(argv):
             index += 1
-            options[arg] = argv[index]
+            target = argv[index]
         else:
             return None, f"bad argument: {arg}"
         index += 1
     if not platforms:
         return None, "bad argument: no platform named (EditMode, PlayMode)"
-    target = options.get("--filter")
     if target == "":
         return None, "bad argument: --filter empty"
-    wait = options.get("--wait", str(WAIT_DEFAULT))
-    if not (wait.isascii() and wait.isdigit()):
-        return None, f"bad argument: --wait {wait}"
-    return (platforms, target, int(wait)), None
+    return (platforms, target), None
 
 
 def tree_ready():
@@ -124,44 +116,6 @@ def tree_ready():
         if os.path.lexists(path):
             found.append(f"{path} present")
     return found
-
-
-def acquire(wait):
-    os.makedirs(HL, exist_ok=True)
-    fd = os.open(f"{HL}/lock", os.O_RDWR | os.O_CREAT | os.O_BINARY)
-    start = time.monotonic()
-    deadline = start + wait
-    while True:
-        try:
-            os.lseek(fd, 0, os.SEEK_SET)
-            msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
-            return fd, round(time.monotonic() - start)
-        except OSError:
-            now = time.monotonic()
-            if now >= deadline:
-                os.close(fd)
-                return None, round(now - start)
-            time.sleep(min(POLL_SECONDS, deadline - now))
-
-
-def release(fd):
-    os.lseek(fd, 0, os.SEEK_SET)
-    msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
-    os.close(fd)
-
-
-def write_owner(platforms):
-    start = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    with open(OWNER, "w", encoding="utf-8", newline="\n") as f:
-        f.write(f"tree={TREE} platforms={','.join(platforms)} pid={os.getpid()} start={start}\n")
-
-
-def owner_text():
-    try:
-        with open(OWNER, encoding="utf-8", errors="replace") as f:
-            return f.read().strip()
-    except OSError:
-        return "absent"
 
 
 def at_rest():
@@ -385,24 +339,20 @@ def restore_host(files):
     return found
 
 
-def bracket(platforms, target, fd):
+def bracket(platforms, target):
     files, found = at_rest()
     if found:
-        release(fd)
         return stop(f"host not at rest: {'; '.join(found)}")
     write_snapshots(files)
     baseline = host_status()
     if baseline is None:
-        release(fd)
         return stop(f"git status --short failed in {TG}")
     old = f'"{PACKAGE}": "file:{HUB}"'
     new = f'"{PACKAGE}": "file:{TREE}"'
     if '"' in TREE:
-        release(fd)
         return stop(f"tree path {TREE} holds a quote")
     count = files["manifest.json"].count(old.encode())
     if count != 1:
-        release(fd)
         return stop(f"manifest.json holds {count} occurrences of {old}, not 1")
     before = listing(TESTS_TILDE)
     results = []
@@ -427,7 +377,6 @@ def bracket(platforms, target, fd):
         found += restore_host(files)
         found += at_rest()[1]
         status = status_line(baseline, host_status())
-        release(fd)
         if found:
             out(f"stop: {'; '.join(found)} — pre-run bytes in {REST}/")
         else:
@@ -447,17 +396,32 @@ def main(argv):
     args, error = parse_args(argv)
     if error is not None:
         return stop(error)
-    platforms, target, wait = args
+    platforms, target = args
     found = tree_ready()
     if found:
         return stop("; ".join(found))
-    fd, waited = acquire(wait)
-    if fd is None:
-        out(f"BLOCKED: host lock held past {wait}s — owner: {owner_text()}")
-        return 2
-    out(f"lock wait: {waited}s")
-    write_owner(platforms)
-    return bracket(platforms, target, fd)
+    if os.environ.get(IN_SLOT):
+        return bracket(platforms, target)
+    process = subprocess.Popen(
+        [
+            sys.executable,
+            UNITY_SLOT,
+            "--project",
+            TG,
+            "--purpose",
+            f"host_run {' '.join(argv)}",
+            "--",
+            sys.executable,
+            os.path.abspath(__file__),
+            *argv,
+        ],
+        env=dict(os.environ, **{IN_SLOT: "1"}),
+    )
+    while True:
+        try:
+            return process.wait()
+        except KeyboardInterrupt:
+            out("host_run: interrupt; waiting for the slot's run to restore the host")
 
 
 if __name__ == "__main__":
