@@ -1,0 +1,23 @@
+{
+    "name": "Jinwoo1601.VoXR.R5Recorder.Editor",
+    "rootNamespace": "",
+    "references": [
+        "Jinwoo1601.VoXR.Runtime",
+        "Jinwoo1601.VoXR.R5Recorder.Core",
+        "Jinwoo1601.VoXR.R5Recorder",
+        "Unity.InputSystem",
+        "Unity.XR.Management",
+        "Unity.XR.Management.Editor"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": false,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

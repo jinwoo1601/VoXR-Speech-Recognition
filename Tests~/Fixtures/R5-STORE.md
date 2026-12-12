@@ -80,6 +80,13 @@ JSON Lines, UTF-8 without a byte-order mark, LF line ends, one JSON object per l
 
 A take with either overflow flag is invalid: the assembler never chooses it, whatever its status.
 
+The recorder writes two keys beyond this table. The assembler accepts and ignores them.
+
+| Key | Type | Meaning |
+|---|---|---|
+| `atFloor` | boolean | The take's loudest 10 ms frame stayed below the recorder's floor, -80 dBFS: a dead or silent mic. The recorder warns the operator with the level only. |
+| `cut` | integer or null | The sample count at which the app pausing or losing focus cut the take; null for a take that ran to its end. A cut take is written at once as `redo` with reason `interrupted`, unless fewer than 2 samples were captured, when there is no audio and nothing is written; either way its prompt is presented again. Its `samples` and `done` are the cut, or `done` is the press when the cut came in the tail; when the cut came at or before the cue, no sample follows a cue and `cue` is `done - 1`. |
+
 ## The SHA-256 list, `sha256.txt`
 
 One line per take file in the session folder, `<64 lowercase hex digits><two spaces><file name>`, LF line ends, as `sha256sum` writes it. The recorder appends a take's line as soon as its WAV is closed, before its log record, so the list is written on the device and checks the files across the pull too. `sha256sum -c sha256.txt` run inside a session folder checks it by hand.
@@ -90,7 +97,7 @@ One line per take file in the session folder, `<64 lowercase hex digits><two spa
 { "seed": 20261214, "speakers": { "S01": "dev", "S02": "sealed" } }
 ```
 
-Written once, from a seeded assignment, before the first campaign session, and only extended after that; `seed` is that assignment's seed. Each speaker in the store needs an entry, `dev` or `sealed`, written at enrollment before the speaker's first take, so no one picks a speaker's side after hearing them. A speaker with any `pilot` session is dev in every case, whatever the entry says, because the pilot is looked at.
+Written once, from a seeded assignment, before the first campaign session, and only extended after that; `seed` is that assignment's seed. Each speaker in the store needs an entry, `dev` or `sealed`, written at enrollment before the speaker's first take, so no one picks a speaker's side after hearing them. A speaker with any `pilot` session is dev in every case, whatever the entry says, because the pilot is looked at. `Tests~/Fixtures/speakers.py` writes and extends the list (run order, step 1); `--self-check` proves it.
 
 ## The review file, `review.json`
 
@@ -186,7 +193,11 @@ Beside the manifest the assembler writes:
 
 Paths below are the human's store; run from the package repo's root in Git Bash, with the harness built per `Planning~/verification-recipe.md` binding 2b.
 
-1. **Pull.** The recorder writes each session folder under the app's persistent data path on the device (`Application.persistentDataPath`, under `/sdcard/Android/data/<package id>/files/`). Copy each session folder from there into `<store>/sessions/` with `adb pull`.
+1. **Split, record, pull.** Before a speaker's first session, write their side into the split list with the split writer: `py Tests~/Fixtures/speakers.py D:/Workspace/VoXR-R5-store --seed <seed> --pilot S01 S02` for pilot speakers, who are written dev, and `py Tests~/Fixtures/speakers.py D:/Workspace/VoXR-R5-store --campaign S03 ...` for campaign speakers, who are split dev and sealed from the seed. It adds entries and never changes one. The recorder (`Planning~/features/r5-recorder-scene/recorder/README.md`) writes each session folder on the device at `r5-sessions/<session>/` under the app's persistent data path, `/sdcard/Android/data/<package id>/files/r5-sessions/`. Copy each new session folder from there into `<store>/sessions/`:
+   ```bash
+   MSYS_NO_PATHCONV=1 adb pull /sdcard/Android/data/<package id>/files/r5-sessions/<session> D:/Workspace/VoXR-R5-store/sessions/
+   ```
+   with `adb` the Android SDK's (`Planning~/verification-recipe.md`, "Android Toolchain Paths").
 2. **Assemble.** `py Tests~/Fixtures/assemble.py D:/Workspace/VoXR-R5-store`. It checks the store, prints each `missing:` prompt and each `flag:`, and writes `corpus/`.
 3. **Review flagged takes.** Listen to each flagged take, write its bounds into `review.json`, and assemble again until the flags are reviewed.
 4. **Replay.** Write the store pin's baseline, then replay into a dump:
