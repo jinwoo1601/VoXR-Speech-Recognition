@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="Common.props" />
+  <PropertyGroup>
+    <AssemblyName>Jinwoo1601.VoXR.Runtime</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="$(PkgRoot)/Runtime/**/*.cs" Exclude="$(PkgRoot)/Runtime/AssemblyInfo.cs" />
+    <Compile Include="$(PkgRoot)/Runtime/AssemblyInfo.cs" Condition="'$(RuntimeAssemblyInfo)' == ''" />
+    <Compile Include="$(RuntimeAssemblyInfo)" Condition="'$(RuntimeAssemblyInfo)' != ''" />
+  </ItemGroup>
+</Project>

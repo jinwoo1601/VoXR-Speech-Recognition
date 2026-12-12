@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The desktop driver: compiles the recorder's Core sources unedited and runs
+       them through whole sessions with no Unity. Build and run with an artifacts
+       path under .scratch/, as Planning~/features/r5-recorder-scene/prove.sh does. -->
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <LangVersion>9.0</LangVersion>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <AssemblyName>R5Driver</AssemblyName>
+    <RootNamespace>R5Driver</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="../R5Recorder/Core/*.cs" Link="Core/%(Filename)%(Extension)" />
+  </ItemGroup>
+
+</Project>

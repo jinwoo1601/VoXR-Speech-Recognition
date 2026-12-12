@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="Common.props" />
+  <PropertyGroup>
+    <AssemblyName>Jinwoo1601.VoXR.R5Recorder.Editor</AssemblyName>
+    <DefineConstants>$(DefineConstants);UNITY_EDITOR;UNITY_EDITOR_WIN</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="$(RecorderRoot)/Editor/*.cs" />
+    <Reference Include="$(UnityData)/Managed/UnityEngine/UnityEditor*.dll">
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="$(HostAsm)/Unity.XR.Management.dll">
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="$(HostAsm)/Unity.XR.Management.Editor.dll">
+      <Private>false</Private>
+    </Reference>
+    <ProjectReference Include="Runtime.csproj" />
+    <ProjectReference Include="R5Recorder.Core.csproj" />
+    <ProjectReference Include="R5Recorder.csproj" />
+  </ItemGroup>
+</Project>
