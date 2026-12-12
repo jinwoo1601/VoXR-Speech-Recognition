@@ -85,7 +85,7 @@ The recorder writes two keys beyond this table. The assembler accepts and ignore
 | Key | Type | Meaning |
 |---|---|---|
 | `atFloor` | boolean | The take's loudest 10 ms frame stayed below the recorder's floor, -80 dBFS: a dead or silent mic. The recorder warns the operator with the level only. |
-| `cut` | integer or null | The sample count at which the app pausing or losing focus cut the take; null for a take that ran to its end. A cut take is written at once as `redo` with reason `interrupted`, and its prompt is presented again. Its `samples` and `done` are the cut, or `done` is the press when the cut came in the tail; when the cut came at or before the cue, no sample follows a cue and `cue` is `done - 1`. |
+| `cut` | integer or null | The sample count at which the app pausing or losing focus cut the take; null for a take that ran to its end. A cut take is written at once as `redo` with reason `interrupted`, unless fewer than 2 samples were captured, when there is no audio and nothing is written; either way its prompt is presented again. Its `samples` and `done` are the cut, or `done` is the press when the cut came in the tail; when the cut came at or before the cue, no sample follows a cue and `cue` is `done - 1`. |
 
 ## The SHA-256 list, `sha256.txt`
 

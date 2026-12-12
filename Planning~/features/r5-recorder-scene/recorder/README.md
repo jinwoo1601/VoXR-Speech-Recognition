@@ -24,7 +24,7 @@ Pilot speakers are written dev. Campaign speakers are split dev and sealed from 
 
 ## Build to device
 
-1. **Point the host at a tree that has the recorder's grant.** The host's `Packages/manifest.json` names the package as `"com.jinwoo1601.voxr": "file:D:/Workspace/VoXR-Speech-Recognition"`. After this work merges, the main checkout has the `InternalsVisibleTo` line, and the manifest stays as it is. Before the merge, point the line at this work's tree with the Editor closed, and set it back afterwards, as the r5-tap probe's README describes.
+1. **Point the host at a tree that has the recorder's grant.** The host's `Packages/manifest.json` names the package as `"com.jinwoo1601.voxr": "file:D:/Workspace/VoXR-Speech-Recognition"`. After this work merges, the main checkout has the `InternalsVisibleTo` line, and the manifest stays as it is. Before the merge, with the Editor closed, change it to `"com.jinwoo1601.voxr": "file:D:/Workspace/VoXR-Speech-Recognition/.claude/worktrees/r5-recorder-scene",` and set it back afterwards (see the end of this page).
 2. **Copy the recorder in.** Copy `Planning~/features/r5-recorder-scene/recorder/R5Recorder/` to `D:\Workspace\VoXR TestGround\Assets\R5Recorder\`. Keep the folder's name and its `Core/` and `Editor/` subfolders. Unity writes the `.meta` files on import.
 3. **For the game-audio condition only, add the clip.** Put one audio file at `Assets/R5Recorder/GameAudio/<clip id>.wav` (or `.ogg`). The clip id in each take's record is the file name without its extension. A build with no clip there refuses a game-audio session on the panel. The pilot is quiet only, so skip this step for the pilot.
 4. **Check the XR setup.** The host's Android target must run OpenXR with the Meta Quest feature. It does today. If the build says Android has no XR loader, choose **VoXR > Tier D > Configure Android XR** once, then build again.
@@ -55,6 +55,8 @@ Launch the app from the headset's library (Unknown Sources) and grant the microp
 7. **End.** The session ends by itself after the last prompt, or when the operator presses Y twice between takes. Prompts left without a kept take show up as `missing:` lines when you assemble.
 
 ## Pull into the store
+
+Pull every session before you uninstall the app. Uninstalling deletes the app's files on the headset, and the sessions with them. The host's other builds, such as the tap probe, share the recorder's identifier. If installing one of them needs an uninstall first, pull the sessions before that.
 
 Each session is a folder `r5-sessions/<session>/` under the app's persistent data path. With the identifier the build printed (the host has `com.UnityTestRunner.UnityTestRunner` today), pull each new session into the store's `sessions/` folder:
 

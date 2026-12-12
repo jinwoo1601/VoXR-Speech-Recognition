@@ -57,6 +57,7 @@ namespace R5Recorder
         string _notice;
         string _recogniserError;
         bool _recognitionWanted;
+        bool _grammarSet;
         bool _paused;
         bool _unfocused;
         bool _away;
@@ -103,6 +104,7 @@ namespace R5Recorder
                 if (this == null || !_recogniser.IsInitialised)
                     return;
                 _recogniser.SetGrammar(_grammar.JsonText);
+                _grammarSet = true;
                 if (!_away)
                     _recogniser.StartRecognition();
             }
@@ -157,6 +159,13 @@ namespace R5Recorder
 
         void OnRecogniserError(VoxrBridgeErrorCode code, string message)
         {
+            // The permission prompt takes focus, so Return and the runtime's permission
+            // callback can both start recognition; the second start is refused harmlessly.
+            if (code == VoxrBridgeErrorCode.AlreadyRunning)
+            {
+                Debug.Log($"{Prefix} recogniser error {code}: {message}");
+                return;
+            }
             _recogniserError = $"Recogniser error: {code}";
             Debug.Log($"{Prefix} recogniser error {code}: {message}");
         }
@@ -399,6 +408,7 @@ namespace R5Recorder
             if (_session == null || !(cutting || _session.Stage == Stage.Enrolling))
                 return;
             DisarmTap();
+            int written = _session.View.TakesWritten;
             try
             {
                 _session.Interrupt();
@@ -409,13 +419,13 @@ namespace R5Recorder
                 Debug.LogException(e);
                 return;
             }
-            if (cutting)
+            if (_session.View.TakesWritten > written)
                 _notice = "The take was cut and kept as a redo (interrupted). The prompt comes back.";
         }
 
         void Return()
         {
-            if (_recognitionWanted && _recogniser.IsInitialised && !_recogniser.IsRecognising)
+            if (_recognitionWanted && _grammarSet && !_recogniser.IsRecognising)
                 _recogniser.StartRecognition();
             if (_session != null && _session.Stage == Stage.Enrolling)
                 ArmTap();
