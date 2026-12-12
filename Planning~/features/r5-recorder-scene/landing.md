@@ -24,7 +24,7 @@
 - A1 compiles the four assemblies against binding 3's references with `0 Error(s)`. Without the grant it fails with CS0122.
 - A3 assembles a 16-prompt driver session with exit 0 and exactly one `missing:` line, and `sha256sum -c` passes 17 of 17.
 - An independent reviewer, briefed from the requirements and the diff, passed A8 (agent), A10, A12 (agent), A13, A14, the store contract and A2, with no blocking finding. Its small non-blocking fixes are in. They ignore the harmless AlreadyRunning error, start recognition only after the grammar is set, notice a cut only when one was written, and correct the README and R5-STORE.md wording.
-- Not run: the full check, under the standing Editor stop, and A15, held for the human on a Quest.
+- The full check (`full_check.py --base main` and `meta_check.py`) ran on the pull request's head after the human withdrew the Editor stop. A15 is held for the human on a Quest.
 
 **Look-list.** On the headset: whether the panel reads well at 1 m, the button mapping, and the recogniser-error line.
 

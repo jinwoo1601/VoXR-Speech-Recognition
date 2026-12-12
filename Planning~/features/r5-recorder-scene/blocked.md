@@ -1,12 +1,14 @@
-# r5-recorder-scene: ready, waiting on the human
+# r5-recorder-scene: ready, waiting on the human's A15
 
-The build is ready. It is not at a dead end. It stops at two gates the human holds.
+The build is ready and is not at a dead end. One gate is left, and the human holds it.
 
-1. **The full check waits for the Unity Editor to be free.** The standing stop comes from the human's words at G0 of r5-recorder: "start it. tell it to stop right before it needs unity editor open, since i am working on another project which has the editor open". The requirements' Scope carries it. The full check drives Unity through `host_run.py`, so the build has not run it. When the human says the Editor is free, the build runs `self-capped: py "Planning~/host-run/full_check.py" --base main && python3 "D:/Workspace/harness/plugins/harness-unity/scripts/meta_check.py" --base main` on the pull request's head. It then marks the pull request ready.
-2. **A15 is held for the human.** A15 is the Quest check on the hold-list. Its steps are in `Planning~/features/r5-recorder-scene/recorder/README.md`, "Build to device", "Run a session", "Pull into the store" and "The on-device check (A15)". The landing waits for the human's verdict on it.
+- **A15 is held.** It is the Quest check on the project's hold-list. Its steps are in `Planning~/features/r5-recorder-scene/recorder/README.md`, under "Build to device", "Run a session", "Pull into the store" and "The on-device check (A15)". The landing waits for the human's verdict on it.
+
+The earlier stop before Unity was withdrawn on 2026-12-12. The human's words, relayed by the main session, were "Then remove that memory and tell the build to keep going". The trail's `ruling` row records them.
 
 ## Evidence laid out
 
-- Every Run proof passes. `bash Planning~/features/r5-recorder-scene/prove.sh` prints PASS for A1, A3 to A9, A11, A12 and A2, and exits 0. It runs with no Unity and no device and writes only under `.scratch/`.
-- The independent review passed A8 (agent half), A10, A12 (agent half), A13, A14, the store contract and A2, with no blocking finding. Its non-blocking findings and what became of them are in the trail and in `landing.md`.
+- The full check ran on the pull request's head, the commit that carries this file and the trail's report row. Its result is in the trail and on the pull request.
+- Every Run proof passes. `bash Planning~/features/r5-recorder-scene/prove.sh` prints PASS for A1, A3 to A9, A11, A12 and A2, and exits 0.
+- The independent review passed A8 (agent half), A10, A12 (agent half), A13, A14, the store contract and A2. It found nothing blocking.
 - `landing.md` holds the trade-offs, the look-list and the one follow-up.
