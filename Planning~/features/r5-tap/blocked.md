@@ -1,5 +1,7 @@
 # r5-tap: BLOCKED, 2026-12-10
 
+*Resolved 2026-12-12T01:57Z: the human passed A13 ("Souns i made. I was quiet for first 10 sec"); the trail's ruling row holds the run. The build went on to the landing.*
+
 *Item 1 resolved 2026-12-10T23:57Z, on the human's words "Unity is free now". The build took in origin/main (cf20418), and the full check ran green on it: EditMode 255/255, PlayMode 934/934, native arm64, desktop 52/52, samples 7/7, and meta_check PASS. Only A13 is left. On the verdict the build re-runs the full check if `main` has moved, opens the PR and reports FINISHED. The text below is the write-up as it stood at the first stop.*
 
 ## At the first stop: ready but for two things only the human can give

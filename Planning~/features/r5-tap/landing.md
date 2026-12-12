@@ -21,7 +21,7 @@
 - The probe writes 32-bit float WAVs, so nothing is quantised.
 - The probe's three csprojs are force-added past the repo's `*.csproj` ignore, as `confgen.csproj` is.
 
-**What it could break.** Every capture chunk now goes through `TappedRing::Write`. The device path's behaviour is the human's A13. On the desktop, recognition is unchanged, 52/52 (A6).
+**What it could break.** Every capture chunk now goes through `TappedRing::Write`. On a Quest 3 the probe drained 960000 samples in 20.003 s, with both flags clear and recognition running (A13). On the desktop, recognition is unchanged, 52/52 (A6).
 
 **How it was proven.**
 - A1 to A5: `tap-check` exits 0, with 52/52 fixtures byte-equal while another thread drains, 9/9 cases, and a measured capacity of 262144. Two mutated taps went red: 0 of 52 fixtures and 5 of 9 cases failed, and a `Clear` that kept the ring flag failed the destroy case.
@@ -31,9 +31,10 @@
 - A11: binding 3 is green, with 7 of 7 samples compiled.
 - A12: the probe compiles as three assemblies. It fails CS0122 without its `InternalsVisibleTo` line.
 - The independent review rejected a80f624 on one race: destroy's `Clear` armed the tap for a moment. `e00fb37` fixes it, and the re-review accepts it. It also judged A4, A9, A10, A12 and A14 PASS.
-- The full check is green on cf20418, the merge of origin/main, run once the human said the Editor was free. A13, the Quest check, is held.
+- A13: the human ran the probe on a Quest 3. The take had 47993.8 samples/s, both flags were false, and the final was "hello my name is julie". The human ruled the transients at 14.47 s their own and the quiet opening their wait: "Souns i made. I was quiet for first 10 sec".
+- The full check: green on cf20418 earlier. It runs again on this PR's head after the unity-slot merge, as the trail's report row says.
 
-**Look-list.** Listening to the probe's WAV is A13 itself. Beyond that, a glance at `samplesPerSecond` in the probe's JSON (about 48000) shows whether AudioRecord delivered a full rate while the tap was armed.
+**Look-list.** The probe's take is kept out of git at `.scratch/r5-tap-probe/voxr-tap-probe/20261212-015221.wav` in this tree, for a second listen. The host is back at rest: the probe, its APK and the manifest change are gone.
 
 ## Follow-ups
 
