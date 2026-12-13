@@ -232,7 +232,7 @@ namespace R5Recorder
                 Drain();
             // An overflowed tap takes no more samples: enrollment starts it again,
             // and a take ends at what it holds.
-            if (before == Stage.Enrolling && _session.Stage == Stage.Enrolling && _tap.Overflowed)
+            if (!_away && before == Stage.Enrolling && _session.Stage == Stage.Enrolling && _tap.Overflowed)
                 ArmTap();
             if (IsTake(before) && (_session.Stage == Stage.Review || _tap.Overflowed))
                 EndCapture();
