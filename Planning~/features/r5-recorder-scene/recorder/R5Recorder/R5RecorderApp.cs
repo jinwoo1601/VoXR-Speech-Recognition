@@ -230,11 +230,15 @@ namespace R5Recorder
             Stage before = _session.Stage;
             if (before == Stage.Enrolling || IsTake(before))
                 Drain();
+            // An overflowed tap takes no more samples: enrollment starts it again,
+            // and a take ends at what it holds.
+            if (before == Stage.Enrolling && _session.Stage == Stage.Enrolling && _tap.Overflowed)
+                ArmTap();
+            if (IsTake(before) && (_session.Stage == Stage.Review || _tap.Overflowed))
+                EndCapture();
             Stage now = _session.Stage;
             if (before == Stage.Enrolling && now == Stage.Ready)
                 DisarmTap();
-            if (IsTake(before) && now == Stage.Review)
-                EndCapture();
             // The panel shows the cue when this frame renders.
             if (_session.CueDue)
                 _session.MarkCue();
@@ -359,13 +363,16 @@ namespace R5Recorder
                 _session.Feed(_drain, n);
         }
 
-        // The take is complete: what drains after the disarm is past its tail, and
-        // the flags are read after that last drain, as the tap's contract asks.
+        // The take is complete, or the tap overflowed and ends it: what drains after
+        // the disarm is past its tail or the last the tap holds, and the flags are
+        // read after that last drain, as the tap's contract asks.
         void EndCapture()
         {
             _tap.Disarm();
             Drain();
             _session.SetCaptureFlags(_tap.Overflowed, _tap.RingOverflowed);
+            if (IsTake(_session.Stage))
+                _session.EndAtOverflow();
         }
 
         void OnApplicationPause(bool paused)
