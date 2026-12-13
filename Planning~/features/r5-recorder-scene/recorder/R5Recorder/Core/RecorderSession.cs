@@ -46,6 +46,9 @@ namespace R5Recorder
             public bool TapOverflow;
             public bool RingOverflow;
             public int GameAudioStart;
+            // The sample count at which the take was cut short, by a leave or by the
+            // tap's overflow; null while it runs to the end of its tail.
+            public int? Cut;
 
             public Take(Prompt prompt, int number)
             {
@@ -237,6 +240,24 @@ namespace R5Recorder
             return true;
         }
 
+        // The tap overflowed, so it takes no more samples and the take can never
+        // reach the end of its tail: it ends at what it captured and goes to review,
+        // where its flag marks it invalid. Under 2 samples there is no cue < done <=
+        // samples to write, so nothing is, and the prompt is presented again.
+        public bool EndAtOverflow()
+        {
+            if (_state != State.Taking || !_take.TapOverflow)
+                return false;
+            if (_take.Capture.Count < 2)
+            {
+                Next(true);
+                return true;
+            }
+            _take.Cut = _take.Capture.Count;
+            _state = State.Review;
+            return true;
+        }
+
         // The game-audio clip restarted from its first sample now: at the take's
         // sample count so far.
         public bool MarkGameAudioStart()
@@ -258,7 +279,7 @@ namespace R5Recorder
         {
             if (_state != State.Review)
                 return false;
-            Write("ok", null, null);
+            Write("ok", null);
             Next(_take.Overflowed);
             return true;
         }
@@ -267,7 +288,7 @@ namespace R5Recorder
         {
             if (_state != State.Review || reason == null || !Contains(StoreNames.RedoReasons, reason))
                 return false;
-            Write("redo", reason, null);
+            Write("redo", reason);
             Next(true);
             return true;
         }
@@ -280,10 +301,10 @@ namespace R5Recorder
             switch (_state)
             {
                 case State.Taking:
-                    int cut = _take.Capture.Count;
+                    _take.Cut = _take.Capture.Count;
                     // Under 2 samples there is no cue < done <= samples to write.
-                    if (cut >= 2)
-                        Write("redo", StoreNames.Interrupted, cut);
+                    if (_take.Cut >= 2)
+                        Write("redo", StoreNames.Interrupted);
                     Next(true);
                     return true;
                 case State.Enrolling:
@@ -313,13 +334,13 @@ namespace R5Recorder
             _state = _queue.Finished ? State.Finished : State.Ready;
         }
 
-        void Write(string status, string reason, int? cut)
+        void Write(string status, string reason)
         {
             TakeCapture c = _take.Capture;
             int samples = c.Count;
             int done = c.Done;
             int cue = c.Cue;
-            if (cut.HasValue)
+            if (_take.Cut.HasValue)
             {
                 // Cut: done is the press when the cut came after it, else the cut;
                 // a cue not shown before done is placed one sample before it.
@@ -344,7 +365,7 @@ namespace R5Recorder
                 .Strings("finals", _take.Finals)
                 .Raw("gameAudio", GameAudioJson())
                 .Boolean("atFloor", _take.AtFloor)
-                .IntegerOrNull("cut", cut)
+                .IntegerOrNull("cut", _take.Cut)
                 .ToString();
             _writer.WriteTake(file, wav, record);
             _takesWritten[_take.Prompt.Id] = _take.Number;
