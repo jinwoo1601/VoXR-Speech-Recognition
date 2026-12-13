@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <NoEngineReferences>true</NoEngineReferences>
+  </PropertyGroup>
+  <Import Project="Common.props" />
+  <PropertyGroup>
+    <AssemblyName>Jinwoo1601.VoXR.R5Recorder.Core</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="$(RecorderRoot)/Core/*.cs" />
+  </ItemGroup>
+</Project>
