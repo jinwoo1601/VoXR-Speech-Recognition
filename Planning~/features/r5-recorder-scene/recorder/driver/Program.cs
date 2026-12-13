@@ -375,6 +375,39 @@ namespace R5Driver
                     && !(bool)w.Take(p2, 3)["ringOverflow"],
                 $"{p2}: a tapOverflow take and a ringOverflow take are logged with their flag, and the prompt is presented again each time");
 
+            string po = s.View.PromptId;
+            Ctx.Must(s.BeginTake(), "BeginTake");
+            f.Fed = 0;
+            while (!s.CueDue)
+                f.FeedChunk(s);
+            int cueO = f.Fed;
+            Ctx.Must(s.MarkCue(), "MarkCue");
+            f.FeedNoise(s, 4800);
+            int overAt = f.Fed;
+            bool cleanRefused = !s.EndAtOverflow();
+            Ctx.Must(s.SetCaptureFlags(true, false), "SetCaptureFlags tap");
+            Ctx.Must(s.EndAtOverflow(), "EndAtOverflow while speaking");
+            bool reviewFlagged = s.Stage == Stage.Review && s.View.TapOverflow;
+            Ctx.Must(s.Keep(), "Keep");
+            var ro = new Written(s.Folder).Take(po, 1);
+            x.Check(cleanRefused && reviewFlagged && ro != null && (string)ro["status"] == "ok" && (bool)ro["tapOverflow"]
+                    && Written.Int(ro, "cut") == overAt && Written.Int(ro, "samples") == overAt
+                    && Written.Int(ro, "done") == overAt && Written.Int(ro, "cue") == cueO,
+                $"a tap overflow while speaking ends the take in review with its flag; Keep logs it with cut = samples = done = {overAt}, cue {cueO}");
+            x.Check(s.Stage == Stage.Ready && s.View.PromptId == po && s.View.TakeNumber == 2,
+                $"{po} is presented again after the overflowed take");
+
+            int wavsO = new Written(s.Folder).Wavs.Length;
+            Ctx.Must(s.BeginTake(), "BeginTake");
+            f.FeedNoise(s, 1);
+            Ctx.Must(s.SetCaptureFlags(true, false), "SetCaptureFlags tap");
+            Ctx.Must(s.EndAtOverflow(), "EndAtOverflow after 1 sample");
+            x.Check(s.Stage == Stage.Ready && new Written(s.Folder).Wavs.Length == wavsO && s.View.PromptId == po
+                    && s.View.TakeNumber == 2,
+                "a tap overflow with under 2 samples writes nothing, and the prompt keeps its next take number");
+            Takes.Short(s, f);
+            Ctx.Must(s.Keep(), "Keep");
+
             string p3 = s.View.PromptId;
             Ctx.Must(s.BeginTake(), "BeginTake");
             f.Fed = 0;
