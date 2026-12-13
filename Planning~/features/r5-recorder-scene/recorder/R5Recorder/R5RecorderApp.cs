@@ -13,6 +13,7 @@ using System;
 using System.IO;
 using System.Runtime.CompilerServices;
 using UnityEngine;
+using UnityEngine.XR;
 using VoXR;
 
 // R5RecorderBuild writes the embedded fields below.
@@ -60,6 +61,7 @@ namespace R5Recorder
         bool _grammarSet;
         bool _paused;
         bool _unfocused;
+        bool _absent;
         bool _away;
 
         string ClipId => gameAudioClip != null ? gameAudioClipId : null;
@@ -127,6 +129,7 @@ namespace R5Recorder
 
         void Update()
         {
+            WatchPresence();
             _controls.Update();
             if (_controls.Recenter || (!_placed && Time.unscaledTime >= PlaceAfterSeconds))
             {
@@ -378,9 +381,24 @@ namespace R5Recorder
             Reconcile();
         }
 
+        // A short doff on Quest 3 only blanks the display: the app gets neither a
+        // pause nor a focus loss (A15, 2026-12-13), so the headset's user presence
+        // counts as leaving too. A headset that does not report presence changes nothing.
+        void WatchPresence()
+        {
+            InputDevice head = InputDevices.GetDeviceAtXRNode(XRNode.Head);
+            if (!head.isValid || !head.TryGetFeatureValue(CommonUsages.userPresence, out bool present))
+                return;
+            if (_absent == !present)
+                return;
+            _absent = !present;
+            Debug.Log($"{Prefix} user presence {(present ? "returned" : "lost")}");
+            Reconcile();
+        }
+
         void Reconcile()
         {
-            bool away = _paused || _unfocused;
+            bool away = _paused || _unfocused || _absent;
             if (away == _away)
                 return;
             _away = away;

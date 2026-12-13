@@ -14,8 +14,10 @@ namespace R5Recorder
         public const int FrameSamples = 480;
 
         // Provisional thresholds. Below FloorDb is a dead or silent mic (AAudio
-        // delivers zeros on Quest 3); above LiveDb counts towards liveness.
-        public const double FloorDb = -80;
+        // delivers zeros on Quest 3); above LiveDb counts towards liveness. A quiet
+        // room on Quest 3 peaks near -83 dBFS pre-DSP (A15, 2026-12-13), so the floor
+        // sits below that.
+        public const double FloorDb = -100;
         public const double LiveDb = -60;
 
         // The level of an all-zero frame.
