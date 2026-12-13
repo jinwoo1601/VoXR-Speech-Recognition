@@ -12,3 +12,7 @@ The earlier stop before Unity was withdrawn on 2026-12-12. The human's words, re
 - Every Run proof passes. `bash Planning~/features/r5-recorder-scene/prove.sh` prints PASS for A1, A3 to A9, A11, A12 and A2, and exits 0.
 - The independent review passed A8 (agent half), A10, A12 (agent half), A13, A14, the store contract and A2. It found nothing blocking.
 - `landing.md` holds the trade-offs, the look-list and the one follow-up.
+
+## Resolved, 2026-12-13
+
+A15 passed on the Quest on its second run, after two fixes found by the first. The human's words were "all three are yes". The trail's `ruling` row records them. Nothing is held now.

@@ -8,6 +8,7 @@
 - `Tests~/Fixtures/speakers.py` is the split writer.
 - `Tests~/Fixtures/R5-STORE.md` gains the device folder, the pull and split commands, and the extra keys `atFloor` and `cut`.
 - `Runtime/AssemblyInfo.cs` gains one `InternalsVisibleTo` line.
+- After A15's first run on the Quest, the build turns on the Oculus Touch controller profile for Android, the app also treats the headset's user presence as leaving (a short doff never paused it), and the dead-mic floor is -100 dBFS (a quiet room peaks near -83).
 
 **Scope.** No public API and no assembler change. The device build, the sessions and the on-device check (A15) are the human's.
 
@@ -24,7 +25,8 @@
 - A1 compiles the four assemblies against binding 3's references with `0 Error(s)`. Without the grant it fails with CS0122.
 - A3 assembles a 16-prompt driver session with exit 0 and exactly one `missing:` line, and `sha256sum -c` passes 17 of 17.
 - An independent reviewer, briefed from the requirements and the diff, passed A8 (agent), A10, A12 (agent), A13, A14, the store contract and A2, with no blocking finding. Its small non-blocking fixes are in. They ignore the harmless AlreadyRunning error, start recognition only after the grammar is set, notice a cut only when one was written, and correct the README and R5-STORE.md wording.
-- The full check (`full_check.py --base main` and `meta_check.py`) ran on the pull request's head after the human withdrew the Editor stop. A15 is held for the human on a Quest.
+- A15 passed on a Quest 3 on its second run (session S01-quiet-2): assemble exit 0, both overflow flags clear, live finals logged, the doff and the system menu each cut a take as interrupted and the prompt came back; the human confirmed the audio, the hidden decode and the re-presented prompt ("all three are yes").
+- The full check runs on the pull request's head, the commit that carries the trail's report row.
 
 **Look-list.** On the headset: whether the panel reads well at 1 m, the button mapping, and the recogniser-error line.
 
