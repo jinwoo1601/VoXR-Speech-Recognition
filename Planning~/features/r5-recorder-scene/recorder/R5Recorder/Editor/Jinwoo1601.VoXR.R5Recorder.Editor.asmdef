@@ -7,7 +7,9 @@
         "Jinwoo1601.VoXR.R5Recorder",
         "Unity.InputSystem",
         "Unity.XR.Management",
-        "Unity.XR.Management.Editor"
+        "Unity.XR.Management.Editor",
+        "Unity.XR.OpenXR",
+        "Unity.XR.OpenXR.Editor"
     ],
     "includePlatforms": [
         "Editor"

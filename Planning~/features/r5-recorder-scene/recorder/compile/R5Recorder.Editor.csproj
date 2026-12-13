@@ -15,6 +15,16 @@
     <Reference Include="$(HostAsm)/Unity.XR.Management.Editor.dll">
       <Private>false</Private>
     </Reference>
+    <Reference Include="$(HostAsm)/Unity.XR.OpenXR.dll">
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="$(HostAsm)/Unity.XR.OpenXR.Editor.dll">
+      <Private>false</Private>
+    </Reference>
+    <!-- Unity.XR.OpenXR.Editor is built against .NET Framework; Unity resolves its mscorlib through this facade. -->
+    <Reference Include="$(UnityData)/NetStandard/compat/2.1.0/shims/netfx/mscorlib.dll">
+      <Private>false</Private>
+    </Reference>
     <ProjectReference Include="Runtime.csproj" />
     <ProjectReference Include="R5Recorder.Core.csproj" />
     <ProjectReference Include="R5Recorder.csproj" />

@@ -17,6 +17,7 @@ using UnityEditor.Build;
 using UnityEditor.Build.Reporting;
 using UnityEditor.SceneManagement;
 using UnityEditor.XR.Management;
+using UnityEditor.XR.OpenXR.Features;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.InputSystem.XR;
@@ -26,6 +27,7 @@ using PackageInfo = UnityEditor.PackageManager.PackageInfo;
 internal static class R5RecorderBuild
 {
     const string LogPrefix = "[R5RecorderBuild]";
+    const string TouchProfileId = "com.unity.openxr.feature.input.oculustouch";
     const string RecorderDir = "Assets/R5Recorder";
     const string ScenePath = RecorderDir + "/R5Recorder.unity";
     const string GameAudioDir = RecorderDir + "/GameAudio";
@@ -72,6 +74,8 @@ internal static class R5RecorderBuild
                            "immersive app. Choose VoXR > Tier D > Configure Android XR, then build again.");
             return false;
         }
+        if (!EnableTouchProfile())
+            return false;
 
         PackageInfo package = PackageInfo.FindForAssembly(typeof(VoxrSpeechRecogniser).Assembly);
         if (package == null)
@@ -128,6 +132,28 @@ internal static class R5RecorderBuild
         Debug.Log($"{LogPrefix} SUCCESS {apkPath}; applicationIdentifier={id}; prompts {prompts.Sha256}; " +
                   $"grammar {grammar.Sha256}; game audio {clipId ?? "none"}; pull each session: " +
                   $"adb pull /sdcard/Android/data/{id}/files/{SessionsFolder}/<session> <store>/sessions/");
+        return true;
+    }
+
+    // Without an enabled interaction profile OpenXR creates no controller devices, so
+    // every button action stays silent. The active OpenXR settings asset can lack it
+    // even where an older asset beside it has it, so the build sets it itself.
+    static bool EnableTouchProfile()
+    {
+        FeatureHelpers.RefreshFeatures(BuildTargetGroup.Android);
+        var touch = FeatureHelpers.GetFeatureWithIdForBuildTarget(BuildTargetGroup.Android, TouchProfileId);
+        if (touch == null)
+        {
+            Debug.LogError($"{LogPrefix} the OpenXR feature {TouchProfileId} is missing for Android.");
+            return false;
+        }
+        if (!touch.enabled)
+        {
+            touch.enabled = true;
+            EditorUtility.SetDirty(touch);
+            AssetDatabase.SaveAssets();
+            Debug.Log($"{LogPrefix} enabled the Oculus Touch controller profile for Android.");
+        }
         return true;
     }
 
