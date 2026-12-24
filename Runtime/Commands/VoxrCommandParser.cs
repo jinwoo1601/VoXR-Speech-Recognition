@@ -3791,6 +3791,7 @@ namespace VoXR.Commands
                 {
                     foreach (string word in VoxrNumberParser.DigitVocabulary)
                         uniqueWords.Add(word);
+                    uniqueWords.UnionWith(DoubledDigitPhrases);
                     break;
                 }
             }
@@ -3809,6 +3810,16 @@ namespace VoXR.Commands
 
             return uniqueWords;
         }
+
+        // VOSK builds a bigram model from the grammar, so a digit said twice has no seen
+        // transition and backs off: "one two eight eight" decoded as "one two eight",
+        // "one two eight it" or "one eighty three". A phrase per doubled digit gives that
+        // transition a count. All hundred digit pairs measured worse than these ten.
+        static readonly string[] DoubledDigitPhrases =
+        {
+            "zero zero", "one one", "two two", "three three", "four four",
+            "five five", "six six", "seven seven", "eight eight", "nine nine",
+        };
 
         // Adds a word sequence as one phrase entry, plus every word individually.
         // The single words are kept deliberately: an utterance the VAD splits

@@ -1015,6 +1015,24 @@ namespace VoXR.Tests.Runtime
         }
 
         [Test]
+        public void GrammarJson_ContainsDoubledDigitPhrases_WhenNumberSequenceExists()
+        {
+            string json = CreateNumericParser().GenerateGrammarJson();
+
+            foreach (string digit in new[] { "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine" })
+                Assert.IsTrue(json.Contains($"\"{digit} {digit}\""), $"'{digit} {digit}' should be a phrase");
+            Assert.IsFalse(json.Contains("\"one two\""), "only doubled digits are phrases");
+        }
+
+        [Test]
+        public void GrammarJson_NoDoubledDigitPhrases_WhenNoNumberSequence()
+        {
+            string json = CreateParser().GenerateGrammarJson();
+
+            Assert.IsFalse(json.Contains("\"eight eight\""), "'eight eight' needs a NumberSequence slot");
+        }
+
+        [Test]
         public void GrammarJson_NoDigitVocab_WhenNoNumberSequence()
         {
             // Use the standard (enumerated-only) parser
