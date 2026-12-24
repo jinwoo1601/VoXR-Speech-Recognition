@@ -240,7 +240,7 @@ var heading = VoxrSlotDefinition.NumberSequence("heading", minWords: 1, maxWords
 // "heading one eight"      -> heading="one eight"
 ```
 
-The parser greedily consumes consecutive number words within the configured `minWords`/`maxWords` range. The accepted set is the full `VoxrNumberParser.DigitVocabulary`, plus a live sound-alike next to a digit ([Sound-alike matching](#sound-alike-matching)) — zero through nineteen, the tens (twenty, thirty, …, ninety), plus `hundred` and `thousand`. The full vocabulary is merged into the grammar JSON automatically.
+The parser greedily consumes consecutive number words within the configured `minWords`/`maxWords` range. The accepted set is the full `VoxrNumberParser.DigitVocabulary`, plus a live sound-alike next to a digit ([Sound-alike matching](#sound-alike-matching)) — zero through nineteen, the tens (twenty, thirty, …, ninety), plus `hundred` and `thousand`. The full vocabulary is merged into the grammar JSON automatically, with the ten doubled digits "zero zero" to "nine nine" as phrase entries ([What the grammar contains](#what-the-grammar-contains)).
 
 > **The slot value is the spoken words, not a number.** The value is the number words as spoken, with sound-alikes normalised to their digits. Heard as `one to four four`, a slot returns `"one two four four"` (see [Sound-alike matching](#sound-alike-matching)). `cmd.GetSlot("heading")` returns `"two seven zero"`, never `"270"`. `int.TryParse` on it fails on every utterance and returns `0` — silently, since `TryParse` does not throw — which reads as a command that simply never works. Convert the value yourself with [`VoxrNumberParser`](api/number-parser.md).
 
@@ -967,9 +967,10 @@ new[] { "close", "distance", "{range}", "target", "{target}" }
 
 VOSK charges one language-model transition per entry, so a three-word entry costs one transition where the same three words cost three. That makes the order you declared the cheaper path through the decoder's search, which is what stops in-grammar words substituting freely for one another -- `switch to navigation` no longer decodes as `switch two navigation`.
 
-Two consequences worth knowing when you author patterns:
+Three things worth knowing when you author patterns:
 
 - **A slot or an optional literal ends a run.** Neither is guaranteed to be spoken, so the words either side of it are not reliably adjacent and are never welded together. Literals stranded alone between two slots get no phrase protection -- that is one more reason to prefer runs of required literals over lone function words (see [Known Limitations](../KNOWN_LIMITATIONS.md)).
+- **A digit said twice has its own entry.** With any `NumberSequence` slot the grammar also holds "zero zero" to "nine nine". Without them VOSK has never seen a digit follow itself, so "one two eight eight" came back as "one two eight". Other digit pairs get no entry; all hundred measured worse than these ten.
 - **The single words are still there.** The phrase entries bias the decoder; they do not forbid anything. An utterance the VAD splits mid-phrase still decodes as fragments, and the parser's sliding start reassembles what it can.
 
 This is automatic -- there is no setting, and nothing about your pattern or slot declarations changes.
