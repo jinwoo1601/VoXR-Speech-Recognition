@@ -1072,6 +1072,33 @@ namespace VoXR.Tests.Runtime
         }
 
         [Test]
+        public void A10_TheDoubledDigitPhrasesLeaveTheLivePairsUnchanged()
+        {
+            var parser = new VoxrCommandParser(
+                new[] { VoxrSlotDefinition.NumberSequence("n", minWords: 1, maxWords: 3) },
+                new[] { Cmd("mode_weapons", P("switch", "to", "weapons")), Cmd("dial", P("dial", "{n}")) }
+            );
+            string[] doubled =
+            {
+                "zero zero", "one one", "two two", "three three", "four four",
+                "five five", "six six", "seven seven", "eight eight", "nine nine",
+            };
+
+            var entries = new HashSet<string>(StringComparer.Ordinal);
+            foreach (Match entry in Regex.Matches(parser.GenerateGrammarJson(), "\"([^\"]*)\""))
+                entries.Add(entry.Groups[1].Value);
+            foreach (string phrase in doubled)
+                Assert.IsTrue(entries.Contains(phrase), $"\"{phrase}\" is a grammar entry");
+            entries.ExceptWith(doubled);
+
+            CollectionAssert.AreEquivalent(
+                VoxrSoundAlikeTable.Build(VoxrSoundAlikeOptions.Default, entries).LivePairs,
+                parser.SoundAlikes.LivePairs,
+                "the grammar without the doubled-digit phrases has the same live pairs"
+            );
+        }
+
+        [Test]
         public void A10_AnAddedPairIsLiveOnlyWhenBothWordsAreInTheGrammar()
         {
             var parser = new VoxrCommandParser(
